@@ -3441,17 +3441,17 @@ def test_a_prompt_on_screen_during_a_handoff_is_never_answered(monkeypatch, tmp_
 
 
 @pytest.mark.parametrize("quiet", [False, True])
-def test_handoff_news_in_quiet_hours_is_listed_but_not_pushed(monkeypatch, tmp_path, quiet):
+def test_the_written_note_buzzes_the_phone_in_quiet_hours_too(monkeypatch, tmp_path, quiet):
     sub = {**GOOD_SUB, "endpoint": "https://push.example/tr", "lang": "tr"}
     fake, _, _, path, sent = _auto(monkeypatch, tmp_path, subs=[sub], quiet=quiet)
     _asked(fake, path, "ULAK-DEVIR: yazildi")
     _tick(T0 + 3100)
     assert _told() == [("handoff-written", "")]
-    if quiet:
-        assert sent == []
-    else:
-        assert [(s[1]["status"], s[1]["title"], s[1]["tag"]) for s in sent] == [("handoff-written", "ulak · otomatik devir", f"ulak-handoff-{PANE}")]
-        assert "10 dk" in sent[0][1]["body"] and api.read_subs()[0]["ok_at"] == 5000.0
+    assert [(s[1]["status"], s[1]["title"], s[1]["tag"]) for s in sent] == [("handoff-written", "ulak · otomatik devir", f"ulak-handoff-{PANE}")]
+    assert "10 dk" in sent[0][1]["body"] and api.read_subs()[0]["ok_at"] == 5000.0
+    sent.clear()
+    _tick(T0 + 3701)  # the clearing that follows has no deadline to warn of: it is listed, and buzzes only by day
+    assert _told()[-1] == ("handoff-cleaned", "") and [s[1]["status"] for s in sent] == ([] if quiet else ["handoff-cleaned"])
 
 
 def test_nothing_from_the_record_enters_what_ulak_types(monkeypatch, tmp_path):

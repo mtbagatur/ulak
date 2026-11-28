@@ -810,12 +810,12 @@ async def send_push(item, prompt=None, destructive=False):
 
 
 async def handoff_notify(pane, kind, reason=""):
-    """Tell what became of an automatic handoff. It is always listed; in quiet hours the phone does not buzz for it."""
+    """Tell what became of an automatic handoff. It is always listed. In quiet hours only the written note buzzes the phone: it is the one with a deadline."""
     item = sessions.get(pane) or {"pane_id": pane}
     session = {**item, "cwd": raw_agents.get(pane, {}).get("cwd") or item.get("cwd")}
     minutes = round(HANDOFF["grace_seconds"] / 60, 1)
     log_notification(core.build_handoff_push(session, kind, reason, minutes))
-    if not core.quiet_hours():
+    if kind == "written" or not core.quiet_hours():
         await push_each(lambda lang: core.build_handoff_push(session, kind, reason, minutes, lang))
 
 
