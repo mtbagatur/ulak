@@ -3503,3 +3503,23 @@ def test_handoff_rows_in_both_languages_and_both_schemes(api_fixture, scheme):
     chrome.wait(f"{SWITCH} !== null")
     assert chrome.js(f"[{SWITCH}.getAttribute('aria-checked'), getComputedStyle({SWITCH}.querySelector('i')).backgroundColor === '{token(chrome, '--seal')}', getComputedStyle({SWITCH}).opacity]") == ["true", True, "1"]
     chrome.cdp("Emulation.setEmulatedMedia", features=[])
+
+
+SEND_ON_THE_WRITING_ROW = """(() => {
+    const send = document.querySelector('#send').getBoundingClientRect(), text = document.querySelector('#message').getBoundingClientRect();
+    return send.width > 0 && send.left >= text.right && send.bottom <= text.bottom + 1 && send.top >= text.top - 1 && send.right <= document.querySelector('#composer').getBoundingClientRect().right;
+})()"""
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_send_stays_beside_the_text_when_the_composer_takes_a_second_row(api_fixture, width):
+    # Taha, 20.11: the send button dropped to a line of its own. The composer wraps for the chip row and under a prompt; the button must not go with it.
+    chrome, api, url = api_fixture
+    api.publish_session("idle")
+    chrome.resize(width, 640)
+    with_chips(chrome, url, ["yes, go on"])
+    chrome.wait(CHIP_ROW)
+    assert chrome.js(SEND_ON_THE_WRITING_ROW)
+    api.publish_prompt(APPROVAL)
+    chrome.wait(f"document.querySelector({json.dumps(APPROVE)}) !== null")
+    assert chrome.js(SEND_ON_THE_WRITING_ROW)
