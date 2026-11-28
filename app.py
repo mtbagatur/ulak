@@ -65,6 +65,7 @@ handoffs = {}       # pane -> where its automatic handoff stands (handoff.fresh 
 waiting = {}        # pane -> (prompt fingerprint, when Ulak first saw it waiting)
 sessions = {}       # pane -> card (what the phone shows)
 raw_agents = {}     # pane -> last agent record from herdr
+archived = {}       # pane -> the terminal ("born") whose card was put away
 since = {}          # pane -> {"status", "ts"}
 active = {}         # pane -> when the conversation last moved
 active_saved = 0.0
@@ -225,6 +226,33 @@ def save_handoffs():
         save_file(STATE / "handoff.json", json.dumps(handoffs), mode=0o600)
     except OSError:
         pass
+
+
+QUIET = ("idle", "done")  # the buckets a card can be archived in: nothing is asked of anyone and nothing is running
+
+
+def load_archive():
+    """Bring back which cards were put away. Each mark names the terminal it was made for, so the pane's next tenant starts in view."""
+    archived.update({pane: born for pane, born in read_json(STATE / "archive.json", dict).items() if isinstance(born, str)})
+
+
+def save_archive():
+    try:
+        save_file(STATE / "archive.json", json.dumps(archived))
+    except OSError:
+        pass
+
+
+def mark_archived(card):
+    """Put the archive mark on a card that is still quiet; drop the mark for good once the session stirs or the terminal is another one."""
+    pane = card["pane_id"]
+    if pane not in archived:
+        return
+    if archived[pane] == card["born"] and card["bucket"] in QUIET:
+        card["archived"] = True
+    else:
+        del archived[pane]
+        save_archive()
 
 
 def conversation_of(pane):
@@ -428,7 +456,7 @@ async def make_card(agent, force=False):
         "title": subtitle(agent, project), "workspace_label": sessions.get(pane, {}).get("workspace_label", ""),
         "workspace_id": agent.get("workspace_id"), "cwd": display_cwd(agent.get("cwd")), "name": agent.get("name", ""),
         "model": sessions.get(pane, {}).get("model", ""), "preview": sessions.get(pane, {}).get("preview", ""), "pending": None,
-        "quick": False, "meters": {},
+        "quick": False, "meters": {}, "archived": False,
         # Dies with the pane: a pane id is given out again, the terminal behind it is not.
         "born": hashlib.sha256(str(agent["terminal_id"]).encode()).hexdigest()[:12] if agent.get("terminal_id") else "",
     }
@@ -470,6 +498,7 @@ async def make_card(agent, force=False):
     card["active"] = active.get(pane, 0)
     if st := handoff_state(pane, card):
         card["handoff"] = handoff_card(st)
+    mark_archived(card)
     return card
 
 
@@ -539,6 +568,7 @@ async def load_all():
 async def initialize():
     load_since()
     load_handoffs()
+    load_archive()
     prune_uploads()
     try:
         # Subscribe to lifecycle events immediately; the first HTTP snapshot loads
@@ -1379,6 +1409,25 @@ async def cancel_handoff(pane: str, request: Request):
         raise HTTPException(409, "No handoff is under way")
     audit(pane, "auto-handoff", "cancelled", login=who(request))
     return await handoff_changed(pane, {**st, "phase": "held"})
+
+
+@app.put("/api/sessions/{pane}/archive")
+async def set_archive(pane: str, action: Action):
+    """Put a quiet card away, or bring it back. The session itself is untouched and returns on its own when it stirs."""
+    card = must_exist(pane)
+    if action.on is None:
+        raise HTTPException(400, "Say on or off")
+    if pane not in sessions:
+        raise HTTPException(409, "Session is not ready yet")
+    if action.on and card["bucket"] not in QUIET:
+        raise HTTPException(409, "Only a quiet session can be archived")
+    archived.pop(pane, None)
+    if action.on:
+        archived[pane] = card["born"]
+    card["archived"] = action.on
+    save_archive()
+    await broadcast({"type": "session", "session": card})
+    return card
 
 
 @app.post("/api/quick")

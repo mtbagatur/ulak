@@ -9,7 +9,7 @@ const statusText = s => t('st_' + (['blocked', 'working', 'done', 'idle'].includ
 const TOOLNAME = {claude: 'Claude', codex: 'Codex', agy: 'agy', terminal: 'Terminal'};
 const store = {get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}}, del(k){try{localStorage.removeItem(k)}catch{}}, keys(){try{return Object.keys(localStorage)}catch{return []}}};
 
-const state = {sessions: new Map(), current: null, view: 0, chatHash: '', rendered: 0, prompt: null, idleOpen: store.get('idleOpen') === '1', busy: new Set(), live: false};
+const state = {sessions: new Map(), current: null, view: 0, chatHash: '', rendered: 0, prompt: null, idleOpen: store.get('idleOpen') === '1', archOpen: false, busy: new Set(), live: false};
 const presenceId = crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
 function reportPresence(visible = !document.hidden) {
   fetch('/api/presence', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({client_id: presenceId, visible}), keepalive: true}).catch(() => {});
@@ -111,6 +111,7 @@ function ago(ts) {
 
 // ---------- home ----------
 const GROUPS = ['blocked', 'working', 'done', 'unknown', 'idle'];
+const FOLDS = {idle: 'idleOpen', archived: 'archOpen'};  // groups that fold, and the switch each one answers to; the archive shuts again with the app
 const rank = s => ({blocked: 0, working: 1, done: 2, unknown: 3, idle: 4}[s.bucket] ?? 3);
 // An idle session whose handoff is under way is listed with what just finished: the idle group is folded, and its countdown has a deadline.
 const shelf = s => s.bucket === 'idle' && s.handoff && ['asked', 'written'].includes(s.handoff.phase) ? 'done' : s.bucket;
@@ -136,6 +137,14 @@ async function savePins() {
 }
 const pinKey = s => `${s.workspace_label}|${s.project}`;
 const isPinned = s => pins.has(pinKey(s));
+// Archive is the server's word (it drops the mark the moment the session stirs), so every phone hides the same cards.
+const canArchive = s => s.archived || (['idle', 'done'].includes(s.bucket) && !s.pending);
+async function setArchive(pane, on, btn) {
+  btn.classList.add('loading');
+  try { applySession(await api(`/api/sessions/${encodeURIComponent(pane)}/archive`, {on}, 'PUT')); }
+  catch { toast(t('archiveFail'), 'err'); }
+  finally { btn.classList.remove('loading'); }
+}
 // One stroke weight for every mark; the seal (a ring around the U) is the only one that carries meaning.
 const ICONS = {
   seal: '<circle cx="12" cy="12" r="8.7"/><path d="M9.2 8.6v3.6a2.8 2.8 0 0 0 5.6 0V8.6"/>',
@@ -179,7 +188,7 @@ function cardHtml(s) {
   const body = p ? `<pre class="c-cmd${inline ? ' full-command' : choices.length ? ' full-command asked' : ''}">${esc(p.details || p.question)}</pre>${unseen ? `<div class="hidden-note">${esc(t('hiddenShort', {c: unseen}))}</div>` : ''}` : (s.preview ? `<div class="c-prev">${esc(s.preview)}</div>` : '');
   const pinned = isPinned(s);
   return `<button class="card-open" type="button" aria-label="${esc(t('openSession', {project: s.project}))}"></button><div class="c-top"><span class="proj">${esc(s.project)}</span>${dup && s.workspace_label ? `<span class="ws">${esc(s.workspace_label)}</span>` : ''}<span class="chip ${esc(s.agent)}">${esc(TOOLNAME[s.agent] || s.agent)}</span><span class="model">${esc(s.model)}</span><button class="pin ${pinned ? 'on' : ''}" data-pin aria-label="${esc(t(pinned ? 'unpin' : 'pin'))}" aria-pressed="${pinned}">${icon('pin', 16)}</button></div>
-    <div class="state"><span class="d"></span><span>${s.bucket === 'working' && stateText.startsWith(statusText('working')) ? `<span class="blink">${esc(statusText('working'))}</span>${esc(stateText.slice(statusText('working').length))}` : esc(stateText)}</span></div>${cardMeters(s)}
+    <div class="state"><span class="d"></span><span>${s.bucket === 'working' && stateText.startsWith(statusText('working')) ? `<span class="blink">${esc(statusText('working'))}</span>${esc(stateText.slice(statusText('working').length))}` : esc(stateText)}</span>${canArchive(s) ? `<button type="button" class="arch" data-archive aria-pressed="${!!s.archived}">${esc(t(s.archived ? 'unarchive' : 'archive'))}</button>` : ''}</div>${cardMeters(s)}
     ${s.title ? `<div class="c-title">${esc(s.title)}</div>` : ''}${p && p.destructive ? `<div class="seals">${icon('seal', 14)}${icon('seal', 14)}<span>${esc(t('destructive'))}</span></div>` : ''}${body}
     ${inline ? `<div class="c-act"><button class="deny" data-act="deny">${esc(t('deny'))}</button><button class="seal" data-act="approve">${icon('seal', 17)}${esc(t('approve'))}</button></div>` : ''}${choices.length ? `<div class="c-act choices">${choices.map(o => `<button data-n="${+o.n}">${esc(o.label)}</button>`).join('')}</div>` : ''}${isSealed(s.pane_id, p) ? stampHtml(p) : ''}`;
 }
@@ -219,12 +228,13 @@ function renderHome() {
   const groups = $('#groups');
   if (!all.length) { putHtml(groups, `<div class="empty">${t('empty')}</div>`); return; }
   if (groups.querySelector('.empty')) { groups.innerHTML = ''; groups._h = ''; }
-  const pinned = all.filter(isPinned);
-  const defs = [...(pinned.length ? [{id: 'pinned', title: t('g_pinned'), items: pinned}] : []), ...GROUPS.map(id => ({id, title: t('g_' + id), items: all.filter(s => !isPinned(s) && shelf(s) === id)}))].filter(g => g.items.length);
+  const away = all.filter(s => s.archived), shown = all.filter(s => !s.archived);
+  const pinned = shown.filter(isPinned);
+  const defs = [...(pinned.length ? [{id: 'pinned', title: t('g_pinned'), items: pinned}] : []), ...GROUPS.map(id => ({id, title: t('g_' + id), items: shown.filter(s => !isPinned(s) && shelf(s) === id)})), {id: 'archived', title: t('g_archived'), items: away}].filter(g => g.items.length);
   patch(groups, defs, g => g.id, g => {
     const label = `${g.title} · ${g.items.length}`;
-    return g.id === 'idle'
-      ? `<h2><button type="button" class="idle-toggle" data-toggle aria-controls="idleCards">${label}<span></span></button></h2><div class="cards" id="idleCards"></div>`
+    return FOLDS[g.id]
+      ? `<h2><button type="button" class="idle-toggle" data-toggle="${FOLDS[g.id]}" aria-controls="${g.id}Cards">${label}<span></span></button></h2><div class="cards" id="${g.id}Cards"></div>`
       : `<h2>${label}</h2><div class="cards"></div>`;
   }, g => {
     const el = document.createElement('div'); el._base = 'group'; return el;
@@ -233,11 +243,12 @@ function renderHome() {
     const wrap = groups.querySelector(`[data-key="${g.id}"]`);
     put(wrap, 'className', `group g-${g.id}`);
     const box = wrap.querySelector('.cards');
-    put(box, 'hidden', g.id === 'idle' && !state.idleOpen);
-    if (g.id === 'idle') {
+    const fold = FOLDS[g.id], open = !fold || state[fold];
+    put(box, 'hidden', !open);
+    if (fold) {
       const toggle = wrap.querySelector('[data-toggle]');
-      if (toggle.getAttribute('aria-expanded') !== String(state.idleOpen)) toggle.setAttribute('aria-expanded', String(state.idleOpen));
-      put(toggle.querySelector('span'), 'textContent', t(state.idleOpen ? 'hide' : 'show'));
+      if (toggle.getAttribute('aria-expanded') !== String(open)) toggle.setAttribute('aria-expanded', String(open));
+      put(toggle.querySelector('span'), 'textContent', t(open ? 'hide' : 'show'));
     }
     patch(box, g.items, s => s.pane_id, cardHtml, s => { const b = document.createElement('div'); b._base = 'card'; return b; });
     for (const el of box.children) { const s = state.sessions.get(el.dataset.key); put(el, 'className', `card b-${s.bucket}${s.pending?.destructive ? ' two-seals' : ''}${isSealed(s.pane_id, s.pending) ? ' stamped' : ''}`); }
@@ -245,8 +256,11 @@ function renderHome() {
   for (const pane of state.busy) setPaneActionsBusy(pane, true);
 }
 $('#groups').addEventListener('click', e => {
-  if (e.target.closest('[data-toggle]')) { state.idleOpen = !state.idleOpen; store.set('idleOpen', state.idleOpen ? '1' : '0'); renderHome(); return; }
+  const fold = e.target.closest('[data-toggle]')?.dataset.toggle;
+  if (fold) { state[fold] = !state[fold]; if (fold === 'idleOpen') store.set('idleOpen', state.idleOpen ? '1' : '0'); renderHome(); return; }
   const card = e.target.closest('.card'); if (!card) return;
+  const ab = e.target.closest('[data-archive]');
+  if (ab) { e.stopPropagation(); setArchive(card.dataset.key, ab.getAttribute('aria-pressed') !== 'true', ab); return; }
   const pb = e.target.closest('[data-pin]');
   if (pb) { e.stopPropagation(); const s = state.sessions.get(card.dataset.key); if (s) { const pane = card.dataset.key, k = pinKey(s); pins.has(k) ? pins.delete(k) : pins.add(k); renderHome(); savePins(); requestAnimationFrame(() => [...document.querySelectorAll('.card')].find(el => el.dataset.key === pane)?.querySelector('[data-pin]')?.focus({preventScroll: true})); } return; }
   const pane = card.dataset.key, a = e.target.closest('[data-act]');

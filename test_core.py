@@ -3716,3 +3716,53 @@ def test_a_reply_in_progress_is_not_interrupted_by_the_handoff(monkeypatch, tmp_
     api.replying_panes.clear()
     _tick(T0 + 3715)
     assert len(_typed(fake)) == 4 and api.replying_panes == set()
+
+
+# --- archive: a quiet card put away until its session stirs ---
+
+def test_an_archived_card_stays_put_away_while_quiet_and_survives_a_restart(monkeypatch, tmp_path):
+    _, c, h = _switch(monkeypatch, tmp_path)
+    monkeypatch.setattr(api, "archived", {})
+    assert api.sessions["w9:p1"]["archived"] is False
+    r = c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True})
+    assert r.status_code == 200 and r.json()["archived"] is True and _card()["archived"] is True
+    api.archived.clear()
+    api.load_archive()
+    assert _card()["archived"] is True
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": False}).json()["archived"] is False
+    assert _card()["archived"] is False and api.read_json(api.STATE / "archive.json", dict) == {}
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={}).status_code == 400
+    assert c.put("/api/sessions/w0:p0/archive", headers=h, json={"on": True}).status_code == 404
+    assert c.put("/api/sessions/w9:p1/archive", json={"on": True}).status_code == 403
+
+
+@pytest.mark.parametrize("status", ["working", "blocked", "unknown"])
+def test_an_archived_card_comes_back_for_good_once_its_session_stirs(monkeypatch, tmp_path, status):
+    _, c, h = _switch(monkeypatch, tmp_path)
+    monkeypatch.setattr(api, "archived", {})
+    c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True})
+    api.raw_agents["w9:p1"]["agent_status"] = status
+    assert _card()["archived"] is False and api.archived == {}
+    api.raw_agents["w9:p1"]["agent_status"] = "idle"
+    assert _card()["archived"] is False  # it was put away once; what it did since has not been seen
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).status_code == 200
+    api.raw_agents["w9:p1"]["agent_status"] = status
+    _card()
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).status_code == 409  # nothing quiet to put away
+
+
+def test_an_archive_mark_does_not_pass_to_the_next_terminal_in_the_same_pane(monkeypatch, tmp_path):
+    _, c, h = _switch(monkeypatch, tmp_path)
+    monkeypatch.setattr(api, "archived", {})
+    c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True})
+    api.raw_agents["w9:p1"]["terminal_id"] = "term_2"
+    assert _card()["archived"] is False and api.archived == {}
+
+
+@pytest.mark.parametrize("damage", ["7", "[torn", '{"w9:p1": 5, "w8:p1": "abc"}'])
+def test_a_damaged_archive_file_hides_nothing_it_cannot_read(monkeypatch, tmp_path, damage):
+    monkeypatch.setattr(api, "STATE", tmp_path)
+    monkeypatch.setattr(api, "archived", {})
+    (tmp_path / "archive.json").write_text(damage)
+    api.load_archive()
+    assert api.archived == ({"w8:p1": "abc"} if "w8" in damage else {})

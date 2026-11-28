@@ -80,6 +80,8 @@ class FakeAPI:
         self.fail_prompt = False
         self.prompts = []
         self.pins = []
+        self.archive_calls = []
+        self.archive_fail = False
         self.notifications, self.handoff_calls, self.handoff_fail = [], [], False
         self.moved = None
         self.start, self.conversation, self.conversations, self.pages, self.anchors = None, "one", [], {}, []
@@ -239,6 +241,14 @@ class Handler(SimpleHTTPRequestHandler):
         elif self.path == "/api/pins":
             self.api.pins = body.get("pins", [])
             self.json({"pins": self.api.pins})
+        elif self.path.startswith("/api/sessions/") and self.path.endswith("/archive"):
+            pane = unquote(self.path.split("/")[3])
+            self.api.archive_calls.append((pane, body))
+            if self.api.archive_fail:
+                self.json({"detail": "Only a quiet session can be archived"}, 409)
+                return
+            self.api.cards = [{**c, "archived": body["on"]} if c["pane_id"] == pane else c for c in self.api.cards]
+            self.json(next(c for c in self.api.cards if c["pane_id"] == pane))
         else:
             self.send_error(404)
 
@@ -1183,7 +1193,7 @@ def test_card_without_a_known_time_does_not_end_in_a_dangling_dot(api_fixture):
     api.cards = [card("working", since=0), card("done", pane_id="fake:p2", bucket="idle", since=0)]
     chrome.cdp("Page.navigate", url=url)
     chrome.wait("document.querySelectorAll('.card').length === 2")
-    assert chrome.js("[...document.querySelectorAll('.card .state')].map(e => e.textContent)") == ["Working", "Done"]
+    assert chrome.js("[...document.querySelectorAll('.card .state')].map(e => e.querySelector('span:not(.d)').textContent)") == ["Working", "Done"]
 
 
 def test_card_title_row_is_as_tall_as_its_text_and_the_pin_stays_a_full_target(api_fixture):
@@ -3523,3 +3533,68 @@ def test_send_stays_beside_the_text_when_the_composer_takes_a_second_row(api_fix
     api.publish_prompt(APPROVAL)
     chrome.wait(f"document.querySelector({json.dumps(APPROVE)}) !== null")
     assert chrome.js(SEND_ON_THE_WRITING_ROW)
+
+
+# --- archive: a quiet card put away until its session stirs ---
+
+ARCH = "document.querySelector('.g-{} [data-archive]')"
+GROUP_NAMES = "[...document.querySelectorAll('#groups .group')].map(g => [g.dataset.key, g.querySelector('h2').textContent.replace(/(Show|Hide|Göster|Gizle)$/, ''), [...g.querySelectorAll('.card')].filter(c => c.offsetParent).map(c => c.querySelector('.proj').textContent)])"
+
+
+def quiet_and_busy(api):
+    api.cards = [{**card(status), "pane_id": f"fake:{status}", "project": status} for status in ("idle", "done", "working", "blocked")]
+
+
+@pytest.mark.parametrize("lang,put_away,bring_back,shelf", [("en", "Archive", "Bring back", "Archived · 1"), ("tr", "Arşivle", "Geri getir", "Arşiv · 1")])
+def test_a_quiet_card_is_put_away_and_brought_back(api_fixture, lang, put_away, bring_back, shelf):
+    chrome, api, url = api_fixture
+    quiet_and_busy(api)
+    chrome.resize(320, 640)
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelectorAll('.card').length === 4")
+    chrome.js(f"localStorage.setItem('lang', '{lang}'); localStorage.setItem('idleOpen', '1')")
+    chrome.cdp("Page.reload")
+    chrome.wait("document.querySelectorAll('.card').length === 4")
+    # Only a card that asks nothing and runs nothing can be put away.
+    assert chrome.js("[...document.querySelectorAll('.card')].filter(c => c.querySelector('[data-archive]')).map(c => c.querySelector('.proj').textContent).sort()") == ["done", "idle"]
+    button = ARCH.format("idle")
+    assert chrome.js(f"[{button}.textContent, {button}.getAttribute('aria-pressed')]") == [put_away, "false"]
+    assert chrome.js(f"(() => {{ const b = {button}, r = b.getBoundingClientRect(), hit = getComputedStyle(b, '::before'); return r.height + 2 * Math.abs(parseFloat(hit.top)) >= 44 && r.width + Math.abs(parseFloat(hit.left)) + Math.abs(parseFloat(hit.right)) >= 44 && r.right <= b.closest('.card').getBoundingClientRect().right && document.documentElement.scrollWidth <= document.documentElement.clientWidth; }})()")
+    chrome.js(f"{button}.click()")
+    chrome.wait("!!document.querySelector('.g-archived')")
+    assert api.archive_calls == [("fake:idle", {"on": True})]
+    # Put away means out of sight: the shelf is shut until asked for, and the session screen did not open.
+    groups = chrome.js(GROUP_NAMES)
+    assert groups[-1] == ["archived", shelf, []] and "idle" not in [g[0] for g in groups] and chrome.js("state.current") is None
+    assert chrome.js("document.querySelector('.g-archived [data-toggle]').getAttribute('aria-expanded')") == "false"
+    chrome.js("document.querySelector('.g-archived [data-toggle]').click()")
+    back = ARCH.format("archived")
+    chrome.wait(f"{back} !== null && {back}.offsetParent !== null")
+    assert chrome.js(f"[{back}.textContent, {back}.getAttribute('aria-pressed')]") == [bring_back, "true"]
+    chrome.js(f"{back}.click()")
+    chrome.wait("!document.querySelector('.g-archived')")
+    assert api.archive_calls[-1] == ("fake:idle", {"on": False}) and ["idle", "idle"] in [[g[0], *g[2]] for g in chrome.js(GROUP_NAMES)]
+
+
+def test_an_archived_card_returns_by_itself_when_the_session_needs_you(api_fixture):
+    chrome, api, url = api_fixture
+    api.cards = [{**card("idle"), "archived": True}]
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("!!document.querySelector('.g-archived')")
+    assert chrome.js(GROUP_NAMES) == [["archived", "Archived · 1", []]]
+    api.publish_prompt(APPROVAL)  # the server drops the mark the moment the session stirs
+    chrome.wait("!!document.querySelector('.g-blocked .card')")
+    assert chrome.js("!document.querySelector('.g-archived') && !document.querySelector('[data-archive]')")
+
+
+def test_a_refused_archive_leaves_the_card_where_it_was_and_says_so(api_fixture):
+    chrome, api, url = api_fixture
+    api.cards = [card("idle")]
+    api.archive_fail = True
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js("localStorage.setItem('idleOpen', '1')")
+    chrome.cdp("Page.reload")
+    chrome.wait(f"{ARCH.format('idle')} !== null")
+    chrome.js(f"{ARCH.format('idle')}.click()")
+    chrome.wait("!!document.querySelector('.toast')")
+    assert chrome.js("document.querySelector('.toast').textContent") == "Could not archive" and chrome.js("!!document.querySelector('.g-idle .card') && !document.querySelector('.g-archived')")
