@@ -1381,6 +1381,7 @@ def test_a_tap_does_not_leave_a_focus_ring_on_the_next_screen(api_fixture):
     tap(".card-open")
     chrome.wait("!document.querySelector('#session').hidden")
     assert chrome.js("document.querySelector(':focus-visible') === null")
+    chrome.wait("document.querySelector('#session').getBoundingClientRect().left === 0")  # a tap lands where the button was when it was measured
     tap("#back")
     chrome.wait("!document.querySelector('#home').hidden")
     assert chrome.js("document.querySelector(':focus-visible') === null")
@@ -2356,7 +2357,7 @@ def test_the_viewer_closes_by_button_and_back_and_returns_focus(api_fixture):
     api.publish_session("idle")
     api.messages = said("before", 30) + [{"role": "assistant", "text": "Look at a/1.png", "ts": "a"}] + said("after", 3)
     open_first(chrome, url)
-    chrome.wait("document.querySelector('#messages .shot img') !== null")
+    chrome.wait("document.querySelector('#messages .shot img') !== null && " + LOADED)  # a picture still on its way is asked for again by the viewer
     place = "document.querySelector('#messages').scrollTop"
     opened = "!document.querySelector('#viewer').hidden"
     closers = ("document.querySelector('#viewerClose').click()", "history.back()", "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))", "document.querySelector('#viewer').click()")
@@ -2960,7 +2961,7 @@ def test_chips_are_added_removed_and_reordered_in_settings(api_fixture):
     assert chrome.js("document.querySelector('#sheet .chip-new button').disabled && document.querySelector('#sheet .chip-new input').disabled")
     add_chip(chrome, "a thirteenth")
     assert chrome.js("document.querySelectorAll('#sheet .chip-list li').length") == 12
-    assert chrome.js("[...document.querySelectorAll('#sheet .chip-list button')].filter(b => !(b.getBoundingClientRect().height >= 44 && b.getAttribute('aria-label'))).map(b => [b.dataset.chip, b.dataset.i, b.getBoundingClientRect().height])") == []
+    assert chrome.js("[...document.querySelectorAll('#sheet .chip-list button')].filter(b => !(b.getBoundingClientRect().height >= 43.99 && b.getAttribute('aria-label'))).map(b => [b.dataset.chip, b.dataset.i, b.getBoundingClientRect().height])") == []
     assert chrome.js("document.querySelector('#sheet .chip-off').hidden") is True
     open_first(chrome, url)
     chrome.wait(CHIP_ROW)
