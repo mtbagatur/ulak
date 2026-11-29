@@ -860,7 +860,7 @@ function saveOutbox(pane) {
   kept.set(pane, text);
   text ? store.set(OUTBOX + pane, text) : store.del(OUTBOX + pane);
 }
-// What was still on its way when the app closed may or may not have left: it comes back as "not sent" and is never sent again on its own.
+// What was still on its way when the app closed may or may not have left: it comes back as "may not have been sent" and is never sent again on its own.
 function loadOutbox() {
   for (const key of store.keys()) {
     if (!key.startsWith(OUTBOX)) continue;
@@ -921,7 +921,7 @@ async function sendItem(pane, item) {
   const has = () => (outbox.get(pane) || []).includes(item);
   item.status = 'sending'; saveOutbox(pane); renderOutbox();
   const r = await act($('#send'), () => api(`/api/sessions/${encodeURIComponent(pane)}/prompt`, {text: item.text}), '');
-  // A request cut off by the page closing is not a refusal: timers do not run on a page that is going away, so the record stays and comes back as "not sent".
+  // A request cut off by the page closing is not a refusal: timers do not run on a page that is going away, so the record stays and comes back as "may not have been sent".
   if (!r) await new Promise(done => setTimeout(done, 80));
   if (!has() || leaving) return;
   if (!r) {  // it never left: the words go back where they were typed

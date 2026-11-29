@@ -1513,11 +1513,13 @@ def caught_mid_send(chrome, api, url, text):
     chrome.wait(f"{STATUS} === 'unsent'")
 
 
-def test_a_message_caught_mid_send_comes_back_as_not_sent_and_is_never_resent(api_fixture):
+def test_a_message_caught_mid_send_comes_back_as_maybe_not_sent_and_is_never_resent(api_fixture):
     chrome, api, url = api_fixture
     caught_mid_send(chrome, api, url, "run the tests")
     assert chrome.js(f"{PENDING}.querySelector('.body').textContent") == "run the tests"
-    assert "Not sent" in chrome.js(f"{PENDING}.querySelector('small').textContent")
+    assert "May not have been sent" in chrome.js(f"{PENDING}.querySelector('small').textContent")  # it may have reached the agent: the phone cannot tell
+    chrome.resize(320, 700)  # the longer wording still sits on one line beside nothing wider than the phone
+    assert chrome.js(f"{PENDING}.querySelector('small').getBoundingClientRect().height") < 20 and chrome.js("document.documentElement.scrollWidth") <= 320
     assert chrome.js(MAIL_ACTS) == ["Try again", "Delete"]
     time.sleep(3)
     assert api.prompts == ["run the tests"] and chrome.js(STATUS) == "unsent"
