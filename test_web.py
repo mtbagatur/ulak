@@ -3792,3 +3792,25 @@ def test_a_draft_stays_in_the_box_of_the_terminal_it_was_written_for_and_an_unma
     api.cards = [card("idle", born="second")]
     open_first(chrome, url)
     chrome.wait(f"{LOST} === 'from before the update'")
+
+
+VIEWPORT = "(h => { Object.defineProperty(visualViewport, 'height', {get: () => h, configurable: true}); visualViewport.dispatchEvent(new Event('resize')); return document.documentElement.classList.contains('kb'); })"
+
+
+def test_keyboard_counts_as_up_only_with_a_text_field_in_focus_and_stays_up_until_the_viewport_is_nearly_whole(api_fixture):
+    chrome, api, url = api_fixture
+    api.cards = [card("idle")]
+    chrome.resize(390, 844)
+    open_first(chrome, url)
+    chrome.wait("innerHeight === 844")
+    chrome.js("document.activeElement.blur()")
+    assert chrome.js(f"{VIEWPORT}(448)") is False  # nothing is being typed into: a short viewport alone is not a keyboard
+    assert chrome.js(f"{VIEWPORT}(844)") is False
+    chrome.js("document.querySelector('#message').focus()")
+    assert chrome.js(f"{VIEWPORT}(704)") is False  # 140px lost
+    assert chrome.js(f"{VIEWPORT}(448)") is True  # the measured iPhone keyboard, 396px
+    chrome.js("document.activeElement.blur()")
+    assert chrome.js(f"{VIEWPORT}(448)") is True  # focus left first, as measured on the phone
+    assert chrome.js(f"{VIEWPORT}(724)") is True  # 120px still lost
+    assert chrome.js(f"{VIEWPORT}(760)") is False
+    assert chrome.js("getComputedStyle(document.documentElement).getPropertyValue('--vvh').trim()") == "760px"

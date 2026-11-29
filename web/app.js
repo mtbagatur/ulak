@@ -1533,9 +1533,13 @@ $('#fileIn').onchange = async e => {
   if (paths.length) { ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + paths.join(' ') + ' '; setDraft(state.current, ta.value); autosize(); ta.focus(); }
 };
 // keep the composer above the iOS keyboard
+// The keyboard counts as up once the viewport has lost more than 150px while a text field has focus, and as down once it has lost less than 100px. Coming down does not ask about focus.
+// Measured 29.11.2026 in the home-screen app (iPhone, portrait): the keyboard took 396px (844 -> 448), and focus had already left the text field while it was still up.
+const keyboardUp = (was, lost, typing) => was ? lost >= 100 : lost > 150 && typing;
 if (/iPhone|iPad|iPod/.test(navigator.userAgent)) document.documentElement.classList.add('ios');
 if (window.visualViewport) {
-  let baseH = 0;
+  let baseH = 0, kbUp = false;
+  const bases = {};  // tallest viewport seen at each width: turning the phone starts a new one, so the portrait height is not held against landscape
   const sa = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   // A home-screen app that draws under the status bar (black-translucent, top inset > 0) has been measured to end that much above the screen bottom. .under asks for the missing height; .sa stays only while the webview is in fact still short, because then the bottom inset lies outside the page.
   // Measured 27.11.2026 in the home-screen app: at load the top inset still read 0 and came out as 47px later, so it is read again on every fit, not once.
@@ -1543,8 +1547,10 @@ if (window.visualViewport) {
   let under = false;
   if (sa) document.documentElement.classList.add('installed');
   const fit = () => {
-    baseH = Math.max(baseH, visualViewport.height);  // tallest viewport seen = keyboard closed (innerHeight also shrinks in a home-screen app)
-    const kb = baseH - visualViewport.height > 120;
+    const w = Math.round(visualViewport.width), fresh = !(w in bases);
+    baseH = bases[w] = Math.max(bases[w] || 0, visualViewport.height);  // tallest viewport seen = keyboard closed (innerHeight also shrinks in a home-screen app)
+    if (!(fresh && kbUp)) kbUp = keyboardUp(kbUp, baseH - visualViewport.height, !!document.activeElement && document.activeElement.matches('textarea,input,[contenteditable]'));  // turned with the keyboard up: nothing to compare against yet, so it stays up
+    const kb = kbUp;
     if (sa && !under && parseFloat(getComputedStyle(probe).paddingTop) > 0) { under = true; document.documentElement.classList.add('under'); }
     if (under) document.documentElement.classList.toggle('sa', screen.height - baseH > 20 && innerWidth < innerHeight + 200);
     document.documentElement.classList.toggle('kb', kb);
