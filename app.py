@@ -457,6 +457,7 @@ async def make_card(agent, force=False):
         "workspace_id": agent.get("workspace_id"), "cwd": display_cwd(agent.get("cwd")), "name": agent.get("name", ""),
         "model": sessions.get(pane, {}).get("model", ""), "preview": sessions.get(pane, {}).get("preview", ""), "pending": None,
         "quick": False, "meters": {}, "archived": False,
+        "failed": "",  # "limit" or "error": the turn ended on an API error, not on an answer
         # Dies with the pane: a pane id is given out again, the terminal behind it is not.
         "born": hashlib.sha256(str(agent["terminal_id"]).encode()).hexdigest()[:12] if agent.get("terminal_id") else "",
     }
@@ -480,6 +481,8 @@ async def make_card(agent, force=False):
                     preview = re.sub(r"\s+", " ", re.sub(r"[*_`#>]+", "", texts[-1])).strip()[:140]
                 elif tools:
                     preview = f"{tools[-1]['tool']}: {tools[-1]['text']}"[:140]
+                if status in ("done", "idle") and msgs:  # while it works it may yet try again by itself
+                    card["failed"] = msgs[-1].get("error", "")
                 card["transcript"] = True
                 card["model"] = card["model"] or model
                 card["meters"] = await asyncio.to_thread(cached_meters, path)

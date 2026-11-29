@@ -2,7 +2,7 @@
 // Ulak i18n: tiny dictionary + t(). Language: saved choice, else browser language (tr -> tr, anything else -> en).
 const I18N = {
   en: {
-    appName: 'Ulak', st_blocked: 'Needs you', st_working: 'Working', st_done: 'Done', st_idle: 'Idle', st_unknown: 'Status unknown',
+    appName: 'Ulak', st_blocked: 'Needs you', st_working: 'Working', st_done: 'Done', st_idle: 'Idle', st_unknown: 'Status unknown', st_limit: 'Hit the limit', st_error: 'Stopped on an error',
     g_pinned: 'Pinned', g_blocked: 'Needs you', g_working: 'Working', g_done: 'Just finished', g_unknown: 'Status unknown', g_idle: 'Idle',
     show: 'Show', hide: 'Hide', justNow: 'just now', min: 'm', hour: 'h', day: 'd',
     doneAgo: 'Done · {t}', summaryBlocked: '<b>{n}</b> waiting for you', summaryUnknown: 'Unknown status: {n}', summaryCalm: '{n} working · all calm',
@@ -39,7 +39,7 @@ const I18N = {
     pane: 'pane', settings: 'Settings', install: 'Add to Home Screen for push notifications',
   },
   tr: {
-    appName: 'Ulak', st_blocked: 'Seni bekliyor', st_working: 'Çalışıyor', st_done: 'Bitti', st_idle: 'Boşta', st_unknown: 'Durum bilinmiyor',
+    appName: 'Ulak', st_blocked: 'Seni bekliyor', st_working: 'Çalışıyor', st_done: 'Bitti', st_idle: 'Boşta', st_unknown: 'Durum bilinmiyor', st_limit: 'Limite takıldı', st_error: 'Hata ile durdu',
     g_pinned: 'Sabitlenenler', g_blocked: 'Seni bekleyenler', g_working: 'Çalışıyor', g_done: 'Yeni bitenler', g_unknown: 'Durumu bilinmeyenler', g_idle: 'Boşta',
     show: 'Göster', hide: 'Gizle', justNow: 'az önce', min: 'dk', hour: 'sa', day: 'g',
     doneAgo: 'Bitti · {t}', summaryBlocked: '<b>{n}</b> oturum seni bekliyor', summaryUnknown: 'Durumu bilinmeyen oturum: {n}', summaryCalm: '{n} çalışıyor · hepsi sakin',

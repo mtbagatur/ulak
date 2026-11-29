@@ -361,6 +361,8 @@ def _parse(lines, upto=None):
             for block in content if isinstance(content, list) else []:
                 if block.get("type") == "text" and block.get("text", "").strip():
                     msgs.append({"role": "assistant", "text": block["text"].strip(), "ts": ts})
+                    if d.get("isApiErrorMessage"):  # written by Claude Code itself when the API refused or dropped the turn
+                        msgs[-1]["error"] = "limit" if d.get("error") == "rate_limit" or d.get("apiErrorStatus") == 429 else "error"
                 elif block.get("type") == "tool_use" and block.get("id") not in tools:
                     m = {"role": "tool", "tool": block.get("name", ""), "text": _tool_summary(block.get("name"), block.get("input")), "ts": ts,
                          "id": block.get("id", ""), "state": "running", **_edit_facts(block.get("name"), block.get("input"))}

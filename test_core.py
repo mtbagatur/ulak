@@ -3839,3 +3839,43 @@ def test_the_card_carries_the_countdown_so_the_list_can_say_it(monkeypatch, tmp_
     monkeypatch.setattr(api, "read_screen", screen)
     card = asyncio.run(api.make_card({"pane_id": "w9:p1", "agent": "claude", "agent_status": "blocked", "cwd": str(tmp_path)}))
     assert card["pending"]["deadline"] == "1:32" and "1:32" not in card["pending"]["details"]
+
+
+API_ERROR = {"type": "assistant", "isApiErrorMessage": True, "error": "rate_limit", "apiErrorStatus": 429, "timestamp": "2026-11-27T10:05:00Z",
+             "message": {"role": "assistant", "model": "<synthetic>", "content": [{"type": "text", "text": "You've hit your 5-hour limit · resets 6:40pm"}]}}
+
+
+def _stopped(monkeypatch, tmp_path, *records, status="done"):
+    _active(monkeypatch, tmp_path, status=status)
+    api.raw_agents["w9:p1"]["agent_session"] = {"value": "new-session"}
+    with (tmp_path / "new.jsonl").open("a") as f:
+        for record in records:
+            f.write(json.dumps(record) + "\n")
+    return _card()
+
+
+def test_a_turn_that_stopped_on_the_limit_is_not_called_done(monkeypatch, tmp_path):
+    card = _stopped(monkeypatch, tmp_path, API_ERROR)
+    assert card["status"] == "done" and card["failed"] == "limit" and card["preview"].startswith("You've hit your 5-hour limit")
+    push = api.build_push(card)
+    assert push["title"] == "p · hit the limit" and push["body"].startswith("You've hit your 5-hour limit")
+    assert api.build_push(card, lang="tr")["title"] == "p · limite takıldı"
+
+
+def test_a_turn_that_stopped_on_another_api_error_says_so(monkeypatch, tmp_path):
+    card = _stopped(monkeypatch, tmp_path, {**API_ERROR, "error": "server_error", "apiErrorStatus": None})
+    assert card["failed"] == "error"
+    assert api.build_push(card)["title"] == "p · stopped on an error" and api.build_push(card, lang="tr")["title"] == "p · hata ile durdu"
+
+
+def test_an_error_the_conversation_moved_past_is_not_a_failure(monkeypatch, tmp_path):
+    again = {"type": "user", "timestamp": "2026-11-27T10:06:00Z", "message": {"role": "user", "content": "go on"}}
+    answer = {"type": "assistant", "timestamp": "2026-11-27T10:07:00Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Carried on."}]}}
+    assert _stopped(monkeypatch, tmp_path, API_ERROR, again)["failed"] == ""
+    assert _stopped(monkeypatch, tmp_path, API_ERROR, again, answer)["failed"] == ""
+    assert _stopped(monkeypatch, tmp_path)["failed"] == ""
+
+
+def test_an_agent_still_working_past_an_error_has_not_failed(monkeypatch, tmp_path):
+    # Claude Code tries again by itself after some errors; until it stops, nothing has ended.
+    assert _stopped(monkeypatch, tmp_path, API_ERROR, status="working")["failed"] == ""

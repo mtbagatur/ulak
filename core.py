@@ -491,8 +491,10 @@ def project_name(session):
 
 
 PUSH_TEXT = {
-    "en": {"blocked": "needs you", "done": "done", "ask": "Waiting for approval", "choice": "Waiting for a choice", "finished": "Finished"},
-    "tr": {"blocked": "onay bekliyor", "done": "bitti", "ask": "Onay bekliyor", "choice": "Seçim bekliyor", "finished": "İş bitti"},
+    "en": {"blocked": "needs you", "done": "done", "ask": "Waiting for approval", "choice": "Waiting for a choice", "finished": "Finished",
+           "limit": "hit the limit", "error": "stopped on an error"},
+    "tr": {"blocked": "onay bekliyor", "done": "bitti", "ask": "Onay bekliyor", "choice": "Seçim bekliyor", "finished": "İş bitti",
+           "limit": "limite takıldı", "error": "hata ile durdu"},
 }
 
 
@@ -519,7 +521,7 @@ def build_push(session, prompt=None, destructive=False, lang="en", short=False):
     else:
         raw = lock_screen(session.get("preview") or "", 140)
         body = raw or text["finished"]
-        title = f"{project} · {text['done']}"
+        title = f"{project} · {text.get(session.get('failed') or 'done', text['done'])}"
     return {"pane": pane, "status": status, "title": title, "body": body, "tag": f"ulak-{pane}", "url": f"/?pane={pane}",
             "project": project, "raw": raw, "destructive": bool(destructive)}
 

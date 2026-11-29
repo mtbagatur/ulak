@@ -103,13 +103,22 @@ button.loading::after{content:"";position:absolute;left:calc(50% - 8px);top:calc
 .model{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .since{margin-left:auto;font-size:12px;color:var(--muted);flex:none}
 .state{font-size:13px;margin-top:3px;display:flex;align-items:center;gap:6px}
-.state .d{width:8px;height:8px;border-radius:50%;background:var(--muted)}
-.b-blocked .state{color:var(--zer)}.b-blocked .d{background:var(--seal)}
-.two-seals .state{color:var(--lal-t)}.two-seals .d{background:var(--lal)}
-.b-working .state{color:var(--run)}.b-working .d{background:var(--run);animation:pulse 1.3s infinite}
+/* Each state has an outline of its own, so the mark reads without its colour: dot, dash, tick, cross, ring, seal, two seals. */
+.state .d{flex:none;box-sizing:border-box;width:6px;height:6px;margin:0 2px;border-radius:50%;background:var(--muted)}
+.b-idle .d{width:8px;height:2px;margin:0 1px;border-radius:1px}
+.b-done .d{width:9px;height:5px;margin:0 0 3px 1px;border-radius:1px;background:none;border:solid var(--ok);border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.b-failed .d{position:relative;width:10px;height:10px;margin:0;border:0;border-radius:0;background:none;transform:none}
+.b-failed .d::before,.b-failed .d::after{content:"";position:absolute;left:0;top:4px;width:10px;height:2px;border-radius:1px;background:var(--lal);transform:rotate(45deg)}.b-failed .d::after{transform:rotate(-45deg)}
+.b-working .d{width:9px;height:9px;margin:0;background:none;border:2px solid var(--run);animation:pulse 1.3s infinite}
+.b-blocked .d{width:9px;height:9px;margin:0;border-radius:3px;background:var(--seal)}
+.two-seals .d{width:6px;margin-right:8px;border-radius:2px;background:var(--lal);box-shadow:8px 0 0 var(--lal)}
+.b-blocked .state{color:var(--zer)}
+.two-seals .state{color:var(--lal-t)}
+.b-working .state{color:var(--run)}
 .b-working .blink{animation:blink 1.3s ease-in-out infinite}@keyframes blink{50%{opacity:.45}}
 .b-idle .state{color:var(--muted)}
-.b-done .state{color:var(--ok)}.b-done .d{background:var(--ok)}
+.b-done .state{color:var(--ok)}
+.b-failed .state{color:var(--lal-t)}
 @keyframes pulse{50%{opacity:.35}}
 .c-meters{font-size:12.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.c-meters b{font-weight:600}
 .c-meters.has-x{display:flex;align-items:center;gap:8px;overflow:visible;margin-top:4px;white-space:normal;line-height:1.35}.c-meters.has-x>span{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}

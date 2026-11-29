@@ -3814,3 +3814,42 @@ def test_keyboard_counts_as_up_only_with_a_text_field_in_focus_and_stays_up_unti
     assert chrome.js(f"{VIEWPORT}(724)") is True  # 120px still lost
     assert chrome.js(f"{VIEWPORT}(760)") is False
     assert chrome.js("getComputedStyle(document.documentElement).getPropertyValue('--vvh').trim()") == "760px"
+
+
+STATE_TEXT = "[...document.querySelectorAll('.card')].map(e => [e.dataset.key, e.querySelector('.state span:not(.d)').textContent])"
+
+
+@pytest.mark.parametrize("lang,limit,error", [("", "Hit the limit", "Stopped on an error"), ("tr", "Limite takıldı", "Hata ile durdu")])
+def test_a_turn_that_ended_on_an_error_is_not_shown_as_done(api_fixture, lang, limit, error):
+    chrome, api, url = api_fixture
+    api.cards = [card("done", pane_id="fake:p1", failed="limit", since=0), card("done", pane_id="fake:p2", failed="error", since=0),
+                 card("done", pane_id="fake:p3", failed="limit", bucket="idle", since=0), card("done", pane_id="fake:p4", failed="", since=0)]
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js(f"localStorage.setItem('lang', {json.dumps(lang)}); localStorage.setItem('idleOpen', '1')")
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelectorAll('.card').length === 4")
+    text = dict(chrome.js(STATE_TEXT))
+    assert (text["fake:p1"], text["fake:p2"], text["fake:p3"]) == (limit, error, limit) and text["fake:p4"] not in (limit, error)
+    failed = "[...document.querySelectorAll('.card.b-failed')].map(e => e.dataset.key).sort()"
+    assert chrome.js(failed) == ["fake:p1", "fake:p2", "fake:p3"]
+    colour = "getComputedStyle(document.querySelector('[data-key=\"%s\"] .state')).color"
+    assert chrome.js(colour % "fake:p1") != chrome.js(colour % "fake:p4")
+
+
+def test_each_state_has_a_mark_of_its_own_shape(api_fixture):
+    """Told apart without colour: the outline of the mark differs, not only its paint."""
+    chrome, api, url = api_fixture
+    api.cards = [card("unknown", pane_id="fake:p1"), card("idle", pane_id="fake:p2"), card("done", pane_id="fake:p3"),
+                 card("done", pane_id="fake:p4", failed="error"), card("working", pane_id="fake:p5"),
+                 card("blocked", pane_id="fake:p6", pending=APPROVAL), card("blocked", pane_id="fake:p7", pending=DESTRUCTIVE)]
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js("localStorage.setItem('idleOpen', '1')")
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelectorAll('.card').length === 7")
+    shapes = chrome.js("""[...document.querySelectorAll('.card .state .d')].map(d => { const c = getComputedStyle(d), b = getComputedStyle(d, '::before');
+        return [c.width, c.height, c.borderTopLeftRadius, c.borderTopWidth, c.borderBottomWidth, c.transform !== 'none', c.boxShadow !== 'none', b.content !== 'none'].join(' '); })""")
+    assert len(set(shapes)) == 7, shapes
+    # The turned and two-part marks stay inside their row and beside the words, and the row keeps its height.
+    fits = """[...document.querySelectorAll('.card .state')].every(e => { const r = e.getBoundingClientRect(), d = e.querySelector('.d').getBoundingClientRect(),
+        w = e.querySelector('span:not(.d)').getBoundingClientRect(); return r.height < 24 && d.top >= r.top && d.bottom <= r.bottom && d.left >= r.left && d.right <= w.left; })"""
+    assert chrome.js(fits)

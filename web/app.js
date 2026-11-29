@@ -5,6 +5,7 @@ const $ = s => document.querySelector(s);
 // The screens are repainted on a clock: write only what differs, so a quiet screen stays untouched.
 const put = (el, prop, value) => { if (el[prop] !== value) el[prop] = value; };
 const putHtml = (el, html) => { if (el._h !== html) { el.innerHTML = html; el._h = html; } };
+const FAILED = ['limit', 'error'];  // the turn ended on an API error: the agent stopped, the work is not done
 const statusText = s => t('st_' + (['blocked', 'working', 'done', 'idle'].includes(s) ? s : 'unknown'));
 const TOOLNAME = {claude: 'Claude', codex: 'Codex', agy: 'agy', terminal: 'Terminal'};
 const store = {get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}}, del(k){try{localStorage.removeItem(k)}catch{}}, keys(){try{return Object.keys(localStorage)}catch{return []}}};
@@ -196,7 +197,7 @@ function cardHtml(s) {
   const inline = p && p.kind === 'approval' && !p.destructive && !p.cut && !unseen && p.roles.includes('approve') && shown.length <= 160 && shown.split('\n').length <= 3;
   // A short single choice is answered from the card; the server sends its options only when the whole question fits.
   const choices = p && p.kind === 'choice' && !unseen && p.options?.length ? p.options : [];
-  const stateText = s.bucket === 'idle' && s.status === 'done' ? (ago(s.since) ? t('doneAgo', {t: ago(s.since)}) : statusText('done')) : [statusText(s.status), s.status === 'unknown' ? '' : ago(s.since)].filter(Boolean).join(' · ');
+  const stateText = FAILED.includes(s.failed) ? [t('st_' + s.failed), ago(s.since)].filter(Boolean).join(' · ') : s.bucket === 'idle' && s.status === 'done' ? (ago(s.since) ? t('doneAgo', {t: ago(s.since)}) : statusText('done')) : [statusText(s.status), s.status === 'unknown' ? '' : ago(s.since)].filter(Boolean).join(' · ');
   const body = p ? `<pre class="c-cmd${inline ? ' full-command' : choices.length ? ' full-command asked' : ''}">${esc(p.details || p.question)}</pre>${unseen ? `<div class="hidden-note">${esc(t('hiddenShort', {c: unseen}))}</div>` : ''}` : (s.preview ? `<div class="c-prev">${esc(s.preview)}</div>` : '');
   const pinned = isPinned(s);
   return `<button class="card-open" type="button" aria-label="${esc(t('openSession', {project: s.project}))}"></button><div class="c-top"><span class="proj">${esc(s.project)}</span>${dup && s.workspace_label ? `<span class="ws">${esc(s.workspace_label)}</span>` : ''}<span class="chip ${esc(s.agent)}">${esc(TOOLNAME[s.agent] || s.agent)}</span><span class="model">${esc(s.model)}</span><button class="pin ${pinned ? 'on' : ''}" data-pin aria-label="${esc(t(pinned ? 'unpin' : 'pin'))}" aria-pressed="${pinned}">${icon('pin', 16)}</button></div>
@@ -277,7 +278,7 @@ function renderHome(own) {
       put(toggle.querySelector('span'), 'textContent', t(open ? 'hide' : 'show'));
     }
     patch(box, g.items, s => s.pane_id, cardHtml, s => { const b = document.createElement('div'); b._base = 'card'; return b; });
-    for (const el of box.children) { const s = state.sessions.get(el.dataset.key); put(el, 'className', `card b-${s.bucket}${s.pending?.destructive ? ' two-seals' : ''}${isSealed(s.pane_id, s.pending) ? ' stamped' : ''}`); fillDead(el.querySelector('.c-dead'), s.pending); }
+    for (const el of box.children) { const s = state.sessions.get(el.dataset.key); put(el, 'className', `card b-${s.bucket}${FAILED.includes(s.failed) ? ' b-failed' : ''}${s.pending?.destructive ? ' two-seals' : ''}${isSealed(s.pane_id, s.pending) ? ' stamped' : ''}`); fillDead(el.querySelector('.c-dead'), s.pending); }
   }
   for (const pane of state.busy) setPaneActionsBusy(pane, true);
 }
