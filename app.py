@@ -787,7 +787,7 @@ async def deliver(sub, payload):
     target = {"endpoint": sub.get("endpoint"), "keys": sub.get("keys")}
     try:
         await asyncio.to_thread(webpush, target, json.dumps(payload), str(key), {"sub": os.environ.get("ULAK_VAPID_SUBJECT", "mailto:local@localhost")},
-                                ttl=3600, headers={"Urgency": "high", "Topic": push_topic(payload.get("tag", "ulak"))})
+                                ttl=core.push_ttl(payload), headers={"Urgency": "high", "Topic": push_topic(payload.get("tag", "ulak"))})
         return 201
     except WebPushException as exc:
         code = getattr(getattr(exc, "response", None), "status_code", None)

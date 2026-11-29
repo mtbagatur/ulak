@@ -450,6 +450,26 @@ def _oneline(text, limit):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+SECRETS = re.compile("|".join([
+    r"\bsk-[A-Za-z0-9_-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+    r"\bxox[abprs]-[A-Za-z0-9-]{10,}", r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]+", r"(?<=[Bb]earer )\S{8,}",
+]))
+NAMED_SECRET = re.compile(r"((?:(?<![A-Za-z])(?:pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key)[\"']?\s*[=:]\s*|--?[a-z-]*(?:pass(?:word|wd)?|secret|token|key)\s+)[\"']?)[^\s\"']{4,}", re.I)
+
+
+def lock_screen(text, limit):
+    """One line fit for a lock screen: nothing invisible, no key or password a passer-by could read off it."""
+    text = "".join(ch for ch in str(text or "") if not _hidden(ch))
+    text = NAMED_SECRET.sub(lambda m: m.group(1) + "•••", SECRETS.sub("•••", text))
+    return _oneline(text, limit)
+
+
+def push_ttl(payload):
+    """How long a push service keeps trying. A call for an answer an hour late misleads; news of a finished turn keeps."""
+    status = str(payload.get("status") or "")
+    return 600 if status == "blocked" or status == "handoff-written" else 3600
+
+
 def project_name(session):
     cwd = str(session.get("foreground_cwd") or session.get("cwd") or "").rstrip("/")
     base = cwd.rsplit("/", 1)[-1] if cwd else ""
@@ -475,15 +495,15 @@ def build_push(session, prompt=None, destructive=False, lang="en", short=False):
     if status == "blocked":
         if prompt and prompt.get("details"):
             first = [l.strip() for l in prompt["details"].splitlines() if l.strip() and not re.search(r"requires approval|^Tip:|^Bash command$", l, re.I)]
-            raw = _oneline(first[-1] if first else prompt.get("question", ""), 140)
+            raw = lock_screen(first[-1] if first else prompt.get("question", ""), 140)
         elif prompt:
-            raw = _oneline(prompt.get("question") or "", 140)
+            raw = lock_screen(prompt.get("question") or "", 140)
         body = raw or (text["choice"] if prompt else text["ask"])
         if destructive:
             body = "⚠ " + body
         title = f"{project} · {text['blocked']}"
     else:
-        raw = _oneline(session.get("preview") or "", 140)
+        raw = lock_screen(session.get("preview") or "", 140)
         body = raw or text["finished"]
         title = f"{project} · {text['done']}"
     return {"pane": pane, "status": status, "title": title, "body": body, "tag": f"ulak-{pane}", "url": f"/?pane={pane}",
@@ -507,7 +527,7 @@ def build_handoff_push(session, kind, reason="", minutes=10, lang="en"):
     text = HANDOFF_TEXT.get(lang, HANDOFF_TEXT["en"])
     pane = session.get("pane_id", "")
     project = project_name(session)
-    raw = _oneline(reason, 200)
+    raw = lock_screen(reason, 200)
     return {"pane": pane, "status": "handoff-" + kind, "title": f"{project} · {text['title']}", "body": text[kind].replace("{n}", f"{minutes:g}").replace("{reason}", raw),
             "tag": f"ulak-handoff-{pane}", "url": f"/?pane={pane}", "project": project, "raw": raw, "destructive": False}
 

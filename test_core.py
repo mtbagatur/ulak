@@ -3766,3 +3766,29 @@ def test_a_damaged_archive_file_hides_nothing_it_cannot_read(monkeypatch, tmp_pa
     (tmp_path / "archive.json").write_text(damage)
     api.load_archive()
     assert api.archived == ({"w8:p1": "abc"} if "w8" in damage else {})
+
+
+def test_a_lock_screen_notification_carries_no_hidden_characters_and_no_secret():
+    from core import build_push
+    session = {"pane_id": "w1:p1", "status": "blocked", "cwd": "/a/api"}
+    for secret in ("sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv", "ghp_0123456789abcdefghijABCDEFGHIJ012345", "AKIAIOSFODNN7EXAMPLE"):
+        push = build_push(session, {"kind": "approval", "details": f"curl -H 'x-key: {secret}' https://api.exam‮ple.com​/v1"})
+        assert secret not in push["body"] and secret not in push["raw"]
+        assert "‮" not in push["body"] and "​" not in push["body"]
+        assert push["body"].startswith("curl -H 'x-key: ") and "https://api.example.com/v1" in push["body"]
+    named = build_push(session, {"kind": "approval", "details": "deploy --token=hunter2hunter2 --password 'pa55word!' --region eu"})
+    assert "hunter2" not in named["body"] and "pa55word" not in named["body"] and "--region eu" in named["body"]
+    done = build_push({"pane_id": "w1:p1", "status": "done", "cwd": "/a/api", "preview": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig sent"})
+    assert "eyJhbGci" not in done["body"]
+    assert build_push(session, {"kind": "approval", "details": "git status --short"})["body"] == "git status --short"
+    prose = "Refresh the token cache; the password reset flow and the secret santa list are next"
+    assert build_push({"pane_id": "w1:p1", "status": "done", "cwd": "/a/api", "preview": prose})["body"] == prose
+    assert "abcd1234" not in build_push(session, {"kind": "approval", "details": "export API_KEY=abcd1234"})["body"]
+
+
+def test_a_call_for_an_answer_goes_stale_sooner_than_news_of_a_finished_turn():
+    from core import push_ttl
+    assert push_ttl({"status": "blocked"}) == 600
+    assert push_ttl({"status": "done"}) == 3600
+    assert push_ttl({"status": "handoff-written"}) == 600  # it carries a ten minute deadline
+    assert push_ttl({}) == 3600
