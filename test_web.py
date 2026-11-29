@@ -3630,8 +3630,8 @@ def test_a_question_that_appears_under_the_finger_is_not_answered_by_that_tap(ap
     chrome.cdp("Page.navigate", url=url)
     chrome.wait("document.querySelector('[data-act=approve]') !== null")
     api.publish_prompt({**APPROVAL, "details": "git push --force", "fingerprint": "sudden"})
-    chrome.wait("document.querySelector('.card').textContent.includes('git push --force')")
-    chrome.click("[data-act=approve]")
+    # Seen and tapped in one step: a slow machine must not spend the reading time between the two.
+    chrome.wait("document.querySelector('.card').textContent.includes('git push --force') && (document.querySelector('[data-act=approve]').click(), true)")
     chrome.wait("document.querySelector('#toasts')?.textContent.includes('just appeared')")
     assert api.requests == []
     time.sleep(0.8)
@@ -3644,8 +3644,7 @@ def test_a_question_that_replaces_another_in_the_open_session_waits_to_be_read(a
     open_first(chrome, url)
     chrome.wait("document.querySelector('#promptZone [data-d=approve]') !== null")
     api.publish_prompt({**APPROVAL, "details": "git push --force", "fingerprint": "sudden"})
-    chrome.wait("document.querySelector('#promptZone').textContent.includes('git push --force')")
-    chrome.click("#promptZone [data-d=deny]")
+    chrome.wait("document.querySelector('#promptZone').textContent.includes('git push --force') && (document.querySelector('#promptZone [data-d=deny]').click(), true)")
     chrome.wait("document.querySelector('#toasts')?.textContent.includes('just appeared')")
     assert api.requests == []
     time.sleep(0.8)
