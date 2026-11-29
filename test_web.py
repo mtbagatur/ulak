@@ -2557,13 +2557,17 @@ def test_nothing_the_app_does_is_refused_by_its_own_content_policy(api_fixture):
 
 SW_HARNESS = r"""
 const fs = require('fs'), vm = require('vm');
-const handlers = {}, shown = [], opened = [];
+const handlers = {}, shown = [], opened = [], live = [];
 let clients = [];
 const self = {
   addEventListener: (name, fn) => { handlers[name] = fn; },
   skipWaiting() {},
   clients: { claim: async () => {}, matchAll: async () => clients, openWindow: async url => { opened.push(url); } },
-  registration: { showNotification: async (title, options) => { shown.push({ title, ...options }); } },
+  // Like iOS: a tag replaces nothing, every notification stays until it is closed.
+  registration: {
+    showNotification: async (title, options) => { const n = { title, ...options, close() { live.splice(live.indexOf(n), 1); } }; shown.push(n); live.push(n); },
+    getNotifications: async () => [...live],
+  },
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { self });
 const client = (visibilityState, focus) => {
@@ -2609,6 +2613,19 @@ const tap = data => fire('notificationclick', { notification: { close() {}, data
   await tap({ pane: 'w1:p2', url: '/?pane=w1%3Ap2' });
   await tap({ pane: 'w1:p2', url: '/?pane=w1%3Ap2' });
   out.cold = opened.splice(0);
+
+  live.length = 0;
+  await push({ ...waiting, body: 'first' });
+  await push({ ...waiting, pane: 'w1:p3', tag: 'ulak-other', body: 'other session' });
+  await push({ ...waiting, tag: 'ulak-done', body: 'second' });
+  await push({ title: 'Ulak', body: 'test', test: true });
+  out.kept = live.map(n => n.body);
+
+  live.length = 0;
+  delete self.registration.getNotifications;
+  await push({ ...waiting, body: 'old browser' });
+  out.plain = live.map(n => n.body);
+  shown.splice(0);
   console.log(JSON.stringify(out));
 })();
 """
@@ -2630,8 +2647,13 @@ def test_service_worker_shows_a_push_when_no_window_is_visible(service_worker):
     assert len(service_worker["closed"]) == 1
     note = service_worker["closed"][0]
     assert (note["title"], note["body"], note["tag"]) == ("proj · waiting", "rm -rf build", "ulak-abc")
-    assert note["data"] == {"pane": "w1:p2", "url": "/?pane=w1%3Ap2"}
+    assert {k: note["data"][k] for k in ("pane", "url")} == {"pane": "w1:p2", "url": "/?pane=w1%3Ap2"}
     assert service_worker["hidden"] == {"shown": 1, "posted": []}
+
+
+def test_service_worker_closes_the_older_notifications_of_the_same_session_once_the_new_one_is_shown(service_worker):
+    assert service_worker["kept"] == ["other session", "second", "test"]
+    assert service_worker["plain"] == ["old browser"]  # a browser that cannot list notifications still shows the new one
 
 
 def test_service_worker_hands_a_push_to_the_visible_window_instead_of_the_lock_screen(service_worker):
@@ -3704,3 +3726,69 @@ def test_the_card_says_when_the_agent_will_refuse_and_keeps_its_buttons_while_th
     assert chrome.js("document.querySelector('.card [data-act=approve]').mine === true"), "a tick does not swap the button a finger is on"
     api.publish_prompt({**TICKING, "deadline": ""})
     chrome.wait(f"{note} === ''")
+
+
+# --- a draft belongs to the terminal it was written for ---
+LOST = "(() => { const e = document.querySelector('#lostDraft'); return e && !e.hidden ? e.querySelector('.lost-text').textContent : ''; })()"
+
+
+def _type_draft(chrome, text):
+    chrome.js(f"(() => {{ const m = document.querySelector('#message'); m.value = {json.dumps(text)}; m.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+
+
+@pytest.mark.parametrize("lang, take", [("en", "Put in the box"), ("tr", "Kutuya al")])
+def test_a_draft_written_for_a_closed_terminal_is_kept_aside_and_never_put_in_the_new_sessions_box(api_fixture, lang, take):
+    chrome, api, url = api_fixture
+    chrome.resize(320, 568)
+    api.cards = [card("idle", born="first")]
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js(f"localStorage.setItem('lang', '{lang}')")
+    open_first(chrome, url)
+    _type_draft(chrome, "drop the staging table")
+    api.cards = [card("idle", born="second")]  # Herdr gave the same pane id to another terminal
+    open_first(chrome, url)
+    chrome.wait(f"{LOST} === 'drop the staging table'")
+    assert chrome.js("document.querySelector('#message').value") == ""
+    assert chrome.js("document.documentElement.scrollWidth") == 320
+    # once the session has slid in, the note sits inside the width and above the composer
+    chrome.wait("(() => { const r = document.querySelector('#lostDraft').getBoundingClientRect(); return r.left >= 0 && r.right <= 320 && r.bottom <= document.querySelector('#composer').getBoundingClientRect().top + 1; })()")
+    open_first(chrome, url)
+    chrome.wait(f"{LOST} === 'drop the staging table'")  # it is still there after a reload, and still not in the box
+    assert chrome.js("document.querySelector('#message').value") == ""
+    assert chrome.js("document.querySelector('#lostDraft [data-lost=take]').textContent") == take
+    chrome.click("#lostDraft [data-lost=take]")
+    chrome.wait(f"{LOST} === ''")
+    assert chrome.js("document.querySelector('#message').value") == "drop the staging table"
+    assert chrome.js("document.querySelector('#send').disabled") is False
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#message').value === 'drop the staging table'")  # taken, it is this session's draft now
+    assert chrome.js(LOST) == ""
+
+
+def test_a_draft_set_aside_can_be_deleted(api_fixture):
+    chrome, api, url = api_fixture
+    api.cards = [card("idle", born="first")]
+    open_first(chrome, url)
+    _type_draft(chrome, "old words")
+    api.cards = [card("idle", born="second")]
+    open_first(chrome, url)
+    chrome.wait(f"{LOST} === 'old words'")
+    chrome.click("#lostDraft [data-lost=drop]")
+    chrome.wait(f"{LOST} === ''")
+    open_first(chrome, url)
+    assert chrome.js("document.querySelector('#message').value") == "" and chrome.js(LOST) == ""
+
+
+def test_a_draft_stays_in_the_box_of_the_terminal_it_was_written_for_and_an_unmarked_one_takes_this_terminals_mark(api_fixture):
+    chrome, api, url = api_fixture
+    api.cards = [card("idle", born="first")]
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js("localStorage.setItem('draft:fake:p1', 'from before the update')")
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#message').value === 'from before the update'")
+    assert chrome.js(LOST) == ""
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#message').value === 'from before the update'")
+    api.cards = [card("idle", born="second")]
+    open_first(chrome, url)
+    chrome.wait(f"{LOST} === 'from before the update'")

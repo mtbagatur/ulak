@@ -151,6 +151,9 @@ button.loading::after{content:"";position:absolute;left:calc(50% - 8px);top:calc
 .msg.pending{white-space:normal}.msg.pending .body{white-space:pre-wrap;display:block}.msg.pending small{display:block;margin-top:3px;font-size:12px;color:var(--muted);text-align:right}
 .msg.pending[data-status=unseen],.msg.pending[data-status=unsent]{border:1px dashed var(--muted)}
 .mail-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}.mail-acts[hidden]{display:none}
+.lost{flex:none;margin:0 14px 8px;padding:10px 12px;border:1px solid var(--line);border-radius:14px}.lost[hidden]{display:none}
+.lost-note{margin:0 0 6px;color:var(--muted);font-size:12.5px;line-height:1.35}
+.lost-text{margin:0;max-height:5.6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14.5px;line-height:1.4}
 .mail-acts button{background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13.5px}
 .msg code{font:13px ui-monospace,"SF Mono",Menlo,monospace;background:var(--shade);padding:1px 5px;border-radius:5px}
 .msg pre{margin:6px 0 2px;padding:9px 11px;background:var(--bg2);border-radius:10px;overflow-x:auto;font:12.5px/1.4 ui-monospace,"SF Mono",Menlo,monospace;white-space:pre}

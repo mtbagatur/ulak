@@ -7,11 +7,17 @@ self.addEventListener('push', event => {
   // A test the owner asked for is always shown: seeing it arrive is the point.
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     if (!d.test && list.some(c => c.visibilityState === 'visible')) { list.forEach(c => c.postMessage({ type: 'pushed', pane: d.pane })); return; }
+    // iOS keeps every notification whatever its tag. Once the new one is up, the older ones of the same session are closed;
+    // only then, so the lock screen is never left empty in between.
+    const stamp = `${Date.now()}-${Math.random()}`;
     return self.registration.showNotification(d.title || 'Ulak', {
-    body: d.body || (d.status === 'blocked' ? 'Session needs you' : 'Session finished'),
-    tag: d.tag || `ulak-${d.pane}`, renotify: true, icon: '/static/icon-192.png', badge: '/static/icon-192.png',
-    data: { pane: d.pane, url: d.url || '/' },
-  });
+      body: d.body || (d.status === 'blocked' ? 'Session needs you' : 'Session finished'),
+      tag: d.tag || `ulak-${d.pane}`, renotify: true, icon: '/static/icon-192.png', badge: '/static/icon-192.png',
+      data: { pane: d.pane, url: d.url || '/', stamp },
+    }).then(async () => {
+      if (!d.pane || !self.registration.getNotifications) return;
+      try { (await self.registration.getNotifications()).forEach(n => { if (n.data && n.data.pane === d.pane && n.data.stamp !== stamp) n.close(); }); } catch {}
+    });
   }));
 });
 self.addEventListener('notificationclick', event => {

@@ -648,9 +648,43 @@ function openSession(pane) {
   delete $('#promptZone').dataset.sig;
   $('#receipt').hidden = true;
   $('#promptStatus').textContent = '';
-  $('#message').value = store.get('draft:' + pane) || ''; autosize();
+  $('#message').value = takeDraft(pane); autosize(); renderLost();
   updateSessionHeader(); loadChat(true);
 }
+// ---------- drafts: words belong to the terminal they were written for ----------
+// Herdr gives a pane id out again. A draft marked for another terminal is never put in the box: it waits beside it until you take or delete it.
+const DRAFT = 'draft:', DRAFT_OF = 'draftOf:', DRAFT_LOST = 'draftLost:';
+function setDraft(pane, text) {
+  store.set(DRAFT + pane, text);
+  const born = state.sessions.get(pane)?.born;
+  if (!text) store.del(DRAFT_OF + pane); else if (born) store.set(DRAFT_OF + pane, born);
+}
+function takeDraft(pane) {
+  const text = store.get(DRAFT + pane) || '', mark = store.get(DRAFT_OF + pane), born = state.sessions.get(pane)?.born || '';
+  if (text && mark && born && mark !== born) {
+    store.set(DRAFT_LOST + pane, [store.get(DRAFT_LOST + pane), text].filter(Boolean).join('\n'));
+    store.set(DRAFT + pane, ''); store.del(DRAFT_OF + pane);
+    return '';
+  }
+  if (text && !mark && born) store.set(DRAFT_OF + pane, born);
+  return text;
+}
+function renderLost() {
+  const el = $('#lostDraft'), text = state.current ? store.get(DRAFT_LOST + state.current) || '' : '';
+  put(el, 'hidden', !text);
+  if (!text) return;
+  put(el.querySelector('.lost-note'), 'textContent', t('lostDraft'));
+  put(el.querySelector('.lost-text'), 'textContent', text);
+  put(el.querySelector('[data-lost=take]'), 'textContent', t('lostTake'));
+  put(el.querySelector('[data-lost=drop]'), 'textContent', t('lostDrop'));
+}
+$('#lostDraft').addEventListener('click', e => {
+  const what = e.target.closest('[data-lost]')?.dataset.lost, pane = state.current, text = store.get(DRAFT_LOST + pane);
+  if (!what || !text) return;
+  store.del(DRAFT_LOST + pane);
+  if (what === 'take') { const box = $('#message'); box.value = [box.value, text].filter(Boolean).join('\n'); box.dispatchEvent(new Event('input', {bubbles: true})); }
+  renderLost();
+});
 function updateSessionHeader() {
   const s = state.sessions.get(state.current); if (!s) return;
   put($('#sTitle'), 'textContent', s.project);
@@ -953,7 +987,7 @@ async function sendItem(pane, item) {
   if (!r) {  // it never left: the words go back where they were typed
     outbox.set(pane, outbox.get(pane).filter(x => x !== item)); saveOutbox(pane);
     const draft = [item.text, store.get('draft:' + pane)].filter(Boolean).join('\n');
-    store.set('draft:' + pane, draft);
+    setDraft(pane, draft);
     if (state.current === pane) { ta.value = draft; autosize(); renderOutbox(); }
     return;
   }
@@ -1367,7 +1401,7 @@ function updateSlashOptions() {
 }
 function chooseSlash(command) {
   ta.value = command + ' ';
-  store.set('draft:' + state.current, ta.value);
+  setDraft(state.current, ta.value);
   slashMenu.hidden = true;
   autosize();
   ta.focus();
@@ -1386,7 +1420,7 @@ ta.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !slashMenu.hidden) { e.preventDefault(); slashMenu.hidden = true; return; }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); }
 });
-ta.addEventListener('input', () => { slashIndex = 0; updateSlashOptions(); autosize(); store.set('draft:' + state.current, ta.value); });
+ta.addEventListener('input', () => { slashIndex = 0; updateSlashOptions(); autosize(); setDraft(state.current, ta.value); });
 // A command that leaves the session closed is asked about once; the short list covers a command list that did not load.
 const ENDS_FALLBACK = ['/exit', '/quit', '/logout'];
 function endsSession(text) {
@@ -1411,7 +1445,7 @@ async function sendDraft(text) {
   const item = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), text, status: 'sending', seen: before && before.map(copyKey), count: before ? before.length : 0, conversation: (shown && state.conversation) || null, born: state.sessions.get(pane)?.born || null, ts: Date.now()};
   written.set(item, state.view);
   outbox.set(pane, [...(outbox.get(pane) || []), item]);
-  ta.value = ''; store.set('draft:' + pane, ''); autosize(); slashMenu.hidden = true;
+  ta.value = ''; setDraft(pane, ''); autosize(); slashMenu.hidden = true;
   $('#messages').scrollTop = $('#messages').scrollHeight;
   await sendItem(pane, item);
 }
@@ -1431,7 +1465,7 @@ $('#chips').addEventListener('pointerdown', e => { if (e.target.closest('button'
 $('#chips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   ta.setRangeText(b.textContent, ta.selectionStart, ta.selectionEnd, 'end');
-  slashIndex = 0; updateSlashOptions(); autosize(); store.set('draft:' + state.current, ta.value);
+  slashIndex = 0; updateSlashOptions(); autosize(); setDraft(state.current, ta.value);
   ta.focus();
 });
 function chipsSheet() {
@@ -1496,7 +1530,7 @@ $('#fileIn').onchange = async e => {
     toast(t(kept ? 'attachedKept' : 'attached'), kept ? '' : 'ok');
     return true;
   });
-  if (paths.length) { ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + paths.join(' ') + ' '; store.set('draft:' + state.current, ta.value); autosize(); ta.focus(); }
+  if (paths.length) { ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + paths.join(' ') + ' '; setDraft(state.current, ta.value); autosize(); ta.focus(); }
 };
 // keep the composer above the iOS keyboard
 if (/iPhone|iPad|iPod/.test(navigator.userAgent)) document.documentElement.classList.add('ios');
