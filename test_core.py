@@ -3792,3 +3792,43 @@ def test_a_call_for_an_answer_goes_stale_sooner_than_news_of_a_finished_turn():
     assert push_ttl({"status": "done"}) == 3600
     assert push_ttl({"status": "handoff-written"}) == 600  # it carries a ten minute deadline
     assert push_ttl({}) == 3600
+
+
+from core import read_prompt
+
+DEADLINE_SCREEN = """⏺ Bash(date +%s)
+  ⎿  Waiting…
+
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ date +%s
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ ⚠ Claude Code will automatically deny this request in 1:32, to avoid blocking
+ progress on an unattended session
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend
+"""
+
+def test_auto_deny_countdown_is_read_but_does_not_move_the_fingerprint():
+    a = read_prompt(DEADLINE_SCREEN, "claude")
+    b = read_prompt(DEADLINE_SCREEN.replace("1:32", "1:31"), "claude")
+    assert a["deadline"] == "1:32" and b["deadline"] == "1:31"
+    assert a["fingerprint"] == b["fingerprint"]
+    assert "1:32" not in a["details"] and "automatically deny" in a["details"] and "date +%s" in a["details"]
+
+def test_auto_deny_wording_in_minutes_is_read_too():
+    assert read_prompt(DEADLINE_SCREEN.replace("1:32", "about 2 minutes"), "claude")["deadline"] == "about 2 minutes"
+
+def test_no_countdown_means_no_deadline_and_the_same_fingerprint_as_before():
+    plain = DEADLINE_SCREEN.replace(" ⚠ Claude Code will automatically deny this request in 1:32, to avoid blocking\n progress on an unattended session\n", "")
+    assert read_prompt(plain, "claude")["deadline"] == ""
+
+def test_countdown_words_inside_the_command_stay_in_the_fingerprint():
+    a = read_prompt(DEADLINE_SCREEN.replace("date +%s", "echo automatically deny this request in 1:32"), "claude")
+    b = read_prompt(DEADLINE_SCREEN.replace("date +%s", "echo automatically deny this request in 9:59"), "claude")
+    assert a["fingerprint"] != b["fingerprint"]

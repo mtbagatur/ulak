@@ -107,6 +107,19 @@ QUESTION = re.compile(r"(do you want to proceed\?|would you like to|allow .*\?|d
 OPTION = re.compile(r"^\s*(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*$")
 DIVIDER = re.compile(r"^[\s─━╌┄—-]{10,}$")
 ALWAYS = re.compile(r"don['’]t ask again|always", re.I)
+# Claude's own countdown to refusing the request. The time ticks, so it is kept out of the fingerprint.
+DEADLINE = re.compile(r"^(\s*⚠.*automatically deny this request in )(\d+:\d{2}|about \d+ (?:minutes?|seconds?))")
+
+
+def split_deadline(lines):
+    """Return (lines with the ticking time blanked, the time as the agent printed it or "")."""
+    out, found = [], ""
+    for line in lines:
+        m = DEADLINE.match(line)
+        if m and not found:
+            found, line = m.group(2), m.group(1) + "…" + line[m.end():]
+        out.append(line)
+    return out, found
 
 
 def parse_approval(text, agent=None):
@@ -153,7 +166,7 @@ def parse_approval(text, agent=None):
             break
     if agent == "claude" and not found_divider:
         start = max(0, q - 24)
-    shown = lines[start:q] + between
+    shown, deadline = split_deadline(lines[start:q] + between)
     block = "\n".join(l.rstrip() for l in shown if l.strip() and not DIVIDER.match(l)).strip()
     if not block:
         return None
@@ -166,6 +179,7 @@ def parse_approval(text, agent=None):
         "keys": {d: k for d, (k, _) in options.items()},
         "labels": {d: l for d, (_, l) in options.items()},
         "fingerprint": fingerprint,
+        "deadline": deadline,
         "cut": not found_divider and (agent == "claude" or start == 0),
     }
 
@@ -269,7 +283,7 @@ def read_prompt(text, agent="claude"):
         options = [{"n": int(approval["keys"][d]), "label": approval["labels"][d], "desc": "", "role": role, "keys": [approval["keys"][d]]}
                    for d, role in order if d in approval["keys"]]
         done = _finish({"kind": "approval", "question": approval["question"], "header": "", "details": tidy_details(approval["command"]), "hook_note": hook_note(approval["command"]), "options": options, "multi": False,
-                        "cut": approval.get("cut", False)})
+                        "cut": approval.get("cut", False), "deadline": approval.get("deadline", "")})
         done["fingerprint"] = approval["fingerprint"]  # same id the approve endpoint checks
         return done
     lines = text.splitlines()
