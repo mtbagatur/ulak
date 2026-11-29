@@ -10,3 +10,4 @@ docs/*
 !docs/screenshots/
 !docs/demo.gif
 !docs/demo-tr.gif
+.wrangler/
