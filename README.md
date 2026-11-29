@@ -174,7 +174,7 @@ Optional, in `.secrets/config.json` (untracked):
 - `auto_handoff.grace_seconds`: how long Ulak waits after the note is written before it clears the conversation (default 600, between 60 and 3600).
 - `auto_handoff.write_prompt`, `auto_handoff.continue_prompt`: your own wording for the two requests Ulak types, in any language: one line each, at most 2,000 characters, not starting with `/`. The first must tell the agent to end its answer with `ULAK-DEVIR: yazildi` when the note is written, or with `ULAK-DEVIR: kesme <reason>` when the conversation should not be cut. These two marks are how Ulak reads the answer and they do not change with the language. A text Ulak cannot use is replaced by the built-in one, and a line at startup says which.
 
-State (`.state/`: pins, archived cards, notification history, the decision log, where each session's automatic handoff stands) lives on the server, so every device sees the same view. The browser keeps only unsent drafts, the messages you sent until the conversation shows them, a copy of your pins, your quick replies, the chosen language and theme, and whether the idle group is open.
+State (`.state/`: pins, archived cards, notification history, the decision log, where each session's automatic handoff stands) lives on the server, so every device sees the same view. The browser keeps only unsent drafts, the messages you sent until the conversation shows them, a copy of your pins, your quick replies, the chosen language and theme, whether the idle group is open, and the reading mode of the conversation.
 
 ## Architecture
 

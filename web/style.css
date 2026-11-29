@@ -151,6 +151,9 @@ button.loading::after{content:"";position:absolute;left:calc(50% - 8px);top:calc
 .s-title{flex:1;min-width:0;display:flex;flex-direction:column}
 .s-title>b{color:var(--strong);font:600 19px/1.2 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .s-title>span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Reading mode. No rule here names a failure (.act.bad), a refusal (.act.denied) or a subagent that failed: they show in every mode. */
+.read-bar{display:flex;align-items:center;gap:8px;padding:2px 12px 6px 16px;font-size:12.5px;line-height:1.3;color:var(--muted)}.read-bar[hidden]{display:none}.read-bar span{flex:1;min-width:0}
+.msgs[data-read=answers] :is(.past,.live)>:is(.run,.tool:not(.sub[data-state=failed])),.msgs[data-read=problems] :is(.past,.live)>:not(.act,.sub[data-state=failed]){display:none}
 .msgs{padding:8px 12px 14px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:92%;word-break:break-word;font-size:15.5px;line-height:1.45;white-space:pre-wrap}
 .msg.user{align-self:flex-end;background:var(--card2);color:var(--strong);border-radius:18px;padding:9px 13px}
@@ -392,7 +395,7 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 .plist{max-height:34dvh;overflow-y:auto;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}
 .plist button{text-align:left;background:var(--card);display:flex;justify-content:space-between;gap:8px}
 .plist button small{color:var(--muted)}.plist button.on{outline:2px solid var(--zer)}
-.seg{display:flex;gap:6px;margin-bottom:10px}.seg button{flex:1;background:var(--card)}.seg button.on{background:var(--seal);color:var(--zer-ink)}
+.seg{display:flex;gap:6px;margin-bottom:10px}.seg.tight button{min-width:0;padding-left:6px;padding-right:6px}.seg button{flex:1;background:var(--card)}.seg button.on{background:var(--seal);color:var(--zer-ink)}
 .sheet .acts{margin-top:6px}
 .sheet .note{font-size:13px;color:var(--muted)}
 .term{margin:0;padding:10px 12px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;font:11.5px/1.4 ui-monospace,"SF Mono",Menlo,monospace;color:var(--strong);white-space:pre;overflow:auto;max-height:62dvh;min-height:30dvh;user-select:text;-webkit-user-select:text;overscroll-behavior:contain}

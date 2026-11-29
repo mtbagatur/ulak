@@ -872,6 +872,25 @@ window.addEventListener('popstate', () => { if (!history.state?.viewer) hideView
 $('#viewer').addEventListener('click', e => { if (e.target.tagName !== 'IMG') closeViewer(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#viewer').hidden) { e.preventDefault(); e.stopPropagation(); closeViewer(); } }, true);  // before the sheet under it hears the key
 document.addEventListener('click', e => { const shot = e.target.closest('.shot'); if (shot) openViewer(shot.querySelector('img'), shot); });
+// ---------- reading mode: everything, answers only, problems only ----------
+// The stylesheet does the hiding and has no rule for a failure or a refusal; the open question lives outside the list. The bar says what is not shown.
+const READS = ['all', 'answers', 'problems'];
+state.read = READS.includes(store.get('read')) ? store.get('read') : 'all';
+function syncRead() {
+  const box = $('#messages'), bar = $('#readBar');
+  if (box.dataset.read !== state.read) box.dataset.read = state.read;  // written only when it changes: a quiet screen is left alone
+  put(bar, 'hidden', state.read === 'all');
+  if (bar.hidden) return;
+  const none = state.read === 'problems' && !box.querySelector(':is(.past, .live) > :is(.act, .sub[data-state=failed])');
+  put(bar.querySelector('span'), 'textContent', t(none ? 'readNoProblems' : state.read === 'answers' ? 'readAnswers' : 'readProblems'));
+  put(bar.querySelector('button'), 'textContent', t('readShowAll'));
+}
+function setRead(mode) {
+  state.read = mode; mode === 'all' ? store.del('read') : store.set('read', mode);
+  syncRead();
+  const box = $('#messages'); box.scrollTop = box.scrollHeight; $('#jump').hidden = true;
+}
+$('#readBar button').onclick = () => setRead('all');
 function buildNode(item) {
   const node = document.createElement(item.kind === 'sub' || (item.kind === 'msg' && item.messages[0].role === 'tool') ? 'details' : 'div');
   node._key = item.key; node._kind = item.kind;
@@ -1033,6 +1052,7 @@ async function loadChat(first = false) {
     settleOutbox(pane, r.messages, r.conversation);
     if (key !== state.chatHash) { state.chatHash = key; renderMessages(r, first, items); }
     renderEarlier(r.source);
+    syncRead();
     renderOutbox();
     put($('#sSearch'), 'hidden', r.source !== 'transcript');
     if (state.found !== null && anchor === state.found) showFound();
@@ -1146,6 +1166,7 @@ function searchSheet() {
 $('#sSearch').onclick = searchSheet;
 // The chat now starts at what was looked for: bring it to the top and point at it for a moment.
 function showFound() {
+  if (state.read === 'problems') setRead('all');  // what was found is a message, and that mode shows none
   const box = $('#messages'), el = box.querySelector('.live .msg');
   state.found = null;
   if (!el) return;
@@ -1762,7 +1783,8 @@ async function changesSheet() {
 }
 $('#sMenu').onclick = () => {
   const s = state.sessions.get(state.current) || {};
-  showSheet(`<h3>${esc(s.project || t('pane'))}</h3><p>${esc(s.cwd || '')}</p><div class="acts" style="flex-direction:column"><button data-s>${esc(t('agentScreen'))}</button><button data-d>${esc(t('changes'))}</button>${s.agent === 'claude' ? `<button data-p>${esc(t('conversations'))}</button>` : ''}<button data-r>${esc(t('refreshSession'))}</button><button class="danger" data-c>${esc(t('closeSession'))}</button><button class="ghost" data-x>${esc(t('cancel'))}</button></div>`);
+  showSheet(`<h3>${esc(s.project || t('pane'))}</h3><p>${esc(s.cwd || '')}</p><div class="seg tight" role="group" aria-label="${esc(t('readLabel'))}">${READS.map(m => `<button type="button" data-read="${m}" aria-pressed="${m === state.read}" class="${m === state.read ? 'on' : ''}">${esc(t('read_' + m))}</button>`).join('')}</div><div class="acts" style="flex-direction:column"><button data-s>${esc(t('agentScreen'))}</button><button data-d>${esc(t('changes'))}</button>${s.agent === 'claude' ? `<button data-p>${esc(t('conversations'))}</button>` : ''}<button data-r>${esc(t('refreshSession'))}</button><button class="danger" data-c>${esc(t('closeSession'))}</button><button class="ghost" data-x>${esc(t('cancel'))}</button></div>`);
+  $('#sheet .seg').onclick = e => { const b = e.target.closest('[data-read]'); if (b) { hideSheet(); setRead(b.dataset.read); } };
   $('#sheet [data-x]').onclick = hideSheet;
   $('#sheet [data-r]').onclick = () => { hideSheet(); state.chatHash = ''; loadChat(true); };
   $('#sheet [data-s]').onclick = screenSheet;

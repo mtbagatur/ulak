@@ -58,7 +58,7 @@ Everything stays on the computer that runs Ulak, in two untracked folders next t
 - `.secrets/`: the Web Push private key, push subscriptions (each with the time a notification last reached it or last failed), `config.json`.
 - `.state/`: pins, notification history, the decision log, where each session's automatic handoff stands (`handoff.json`), uploads (removed once older than a week, at the next upload or restart).
 
-The browser keeps unsent drafts, the messages you sent until the conversation shows them, your pins, your quick replies, the chosen language and theme, and whether the idle group is open, nothing else.
+The browser keeps unsent drafts, the messages you sent until the conversation shows them, your pins, your quick replies, the chosen language and theme, whether the idle group is open, and the reading mode of the conversation, nothing else.
 
 ## Reporting a problem
 

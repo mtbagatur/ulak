@@ -3865,3 +3865,65 @@ def test_the_history_does_not_call_a_failed_turn_done(api_fixture, lang, limit, 
     open_history(chrome, url)
     rows = chrome.js("[...document.querySelectorAll('#sheet [data-panel=notifications] .card')].map(e => [e.querySelector('b').textContent, e.classList.contains('b-failed')])")
     assert rows == [[limit, True], [error, True], [done, False], [done, False], [done, False]] and chrome.js("window.pwned") is None
+
+
+# --- reading mode: everything, answers only, problems only ---
+SHOWN = "[...document.querySelectorAll('#messages .live > *')].filter(e => e.checkVisibility()).map(e => e.className)"
+MIXED = [
+    {"role": "user", "text": "Run the tests.", "ts": "u"}, SAY, tool("r1", "Read", "a.py"),
+    tool("b1", "Bash", "pytest -q", state="failed", result="1 failed"),
+    tool("b2", "Bash", "git push", state="rejected"),
+    {"role": "assistant", "text": "One test fails.", "ts": "b"},
+]
+
+
+def read_mode(chrome, mode):
+    chrome.click("#sMenu")
+    chrome.wait("document.querySelector('#sheet [data-read]') !== null")
+    chrome.click(f"#sheet [data-read={mode}]")
+    chrome.wait("document.querySelector('#sheet [data-read]') === null")
+
+
+def test_answers_only_hides_tool_work_but_never_a_failure_or_a_refusal(api_fixture):
+    chrome, api, url = api_fixture
+    api.messages = MIXED
+    chrome.resize(320, 700)
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#messages .run') !== null")
+    assert chrome.js("document.querySelector('#readBar').hidden")
+    read_mode(chrome, "answers")
+    assert chrome.js(SHOWN) == ["msg user", "msg assistant md", "act bad", "act denied", "msg assistant md"]
+    assert chrome.js("document.querySelector('#readBar span').textContent") == "Answers only"
+    assert chrome.js("document.documentElement.scrollWidth") <= 320
+    chrome.cdp("Page.navigate", url=url)  # the choice is the phone's: it is still there when the app opens again
+    chrome.click(".card-open")
+    chrome.wait("document.querySelector('#messages .run') !== null")
+    assert "run" not in chrome.js(SHOWN)
+    chrome.click("#readBar button")
+    wait_for(lambda: "run" in chrome.js(SHOWN), "everything shows again")
+    assert chrome.js("document.querySelector('#readBar').hidden")
+
+
+def test_problems_only_shows_what_failed_or_was_refused_and_says_so_when_there_is_none(api_fixture):
+    chrome, api, url = api_fixture
+    api.messages = MIXED
+    chrome.resize(320, 700)
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#messages .run') !== null")
+    chrome.click("#sMenu")
+    chrome.wait("document.querySelector('#sheet [data-read]') !== null")
+    assert chrome.js("[...document.querySelectorAll('#sheet [data-read]')].map(b => b.textContent + ':' + b.getAttribute('aria-pressed'))") == ["Everything:true", "Answers:false", "Problems:false"]
+    assert chrome.js("(() => { const s = document.querySelector('#sheet .seg'), r = s.getBoundingClientRect(); return s.scrollWidth <= s.clientWidth && r.right <= 320 && [...s.children].every(b => b.scrollWidth <= b.clientWidth); })()")
+    chrome.click("#sheet [data-read=problems]")
+    wait_for(lambda: chrome.js(SHOWN) == ["act bad", "act denied"], "only the failure and the refusal are left")
+    assert chrome.js("document.querySelector('#readBar span').textContent") == "Problems only"
+    api.messages = [SAY, tool("r1", "Read", "a.py")]
+    chrome.wait("document.querySelector('#readBar span').textContent === 'Problems only · none in what is loaded'")
+    assert chrome.js(SHOWN) == []
+    assert chrome.js("document.documentElement.scrollWidth") <= 320
+    chrome.js("localStorage.setItem('lang', 'tr')")
+    chrome.cdp("Page.navigate", url=url)
+    chrome.click(".card-open")
+    chrome.wait("document.querySelector('#readBar span').textContent === 'Yalnız sorunlar · yüklenen kısımda yok'")
+    assert chrome.js("document.querySelector('#readBar button').textContent") == "Hepsini göster"
+    assert chrome.js("document.documentElement.scrollWidth") <= 320
