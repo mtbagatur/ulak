@@ -175,6 +175,18 @@ function liftSeal() {
   document.querySelectorAll('.stamp').forEach(el => { el.parentElement.classList.remove('stamped', 'pressing'); el.remove(); });
 }
 const icon = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+// The agent's own countdown to refusing a request. The time ticks, so it is written into a node of its own: the answers around it are never redrawn for it.
+function deadText(d) {
+  const m = /^about (\d+) (minute|second)s?$/.exec(d || '');
+  if (!m) return d ? t('denySelf', {t: d}) : '';
+  const forms = t(m[2] === 'minute' ? 'aboutMin' : 'aboutSec').split('|');
+  return t('denySelf', {t: (forms[+m[1] === 1 ? 0 : forms.length - 1]).replace('{n}', m[1])});
+}
+function fillDead(el, p) {
+  if (!el) return;
+  const text = deadText(p && p.deadline);
+  put(el, 'textContent', text); put(el, 'hidden', !text);
+}
 function cardHtml(s) {
   const dup = [...state.sessions.values()].some(o => o !== s && o.project === s.project);
   const p = s.pending;
@@ -189,7 +201,7 @@ function cardHtml(s) {
   const pinned = isPinned(s);
   return `<button class="card-open" type="button" aria-label="${esc(t('openSession', {project: s.project}))}"></button><div class="c-top"><span class="proj">${esc(s.project)}</span>${dup && s.workspace_label ? `<span class="ws">${esc(s.workspace_label)}</span>` : ''}<span class="chip ${esc(s.agent)}">${esc(TOOLNAME[s.agent] || s.agent)}</span><span class="model">${esc(s.model)}</span><button class="pin ${pinned ? 'on' : ''}" data-pin aria-label="${esc(t(pinned ? 'unpin' : 'pin'))}" aria-pressed="${pinned}">${icon('pin', 16)}</button></div>
     <div class="state"><span class="d"></span><span>${s.bucket === 'working' && stateText.startsWith(statusText('working')) ? `<span class="blink">${esc(statusText('working'))}</span>${esc(stateText.slice(statusText('working').length))}` : esc(stateText)}</span>${canArchive(s) ? `<button type="button" class="arch" data-archive aria-pressed="${!!s.archived}">${esc(t(s.archived ? 'unarchive' : 'archive'))}</button>` : ''}</div>${cardMeters(s)}
-    ${s.title ? `<div class="c-title">${esc(s.title)}</div>` : ''}${p && p.destructive ? `<div class="seals">${icon('seal', 14)}${icon('seal', 14)}<span>${esc(t('destructive'))}</span></div>` : ''}${body}
+    ${s.title ? `<div class="c-title">${esc(s.title)}</div>` : ''}${p && p.destructive ? `<div class="seals">${icon('seal', 14)}${icon('seal', 14)}<span>${esc(t('destructive'))}</span></div>` : ''}${body}${p && p.kind === 'approval' ? '<div class="c-dead" hidden></div>' : ''}
     ${inline ? `<div class="c-act"><button class="deny" data-act="deny">${esc(t('deny'))}</button><button class="seal" data-act="approve">${icon('seal', 17)}${esc(t('approve'))}</button></div>` : ''}${choices.length ? `<div class="c-act choices">${choices.map(o => `<button data-n="${+o.n}">${esc(o.label)}</button>`).join('')}</div>` : ''}${isSealed(s.pane_id, p) ? stampHtml(p) : ''}`;
 }
 // While a handoff is under way the line leads with it and its way out sits at the end, a button of its own above the card's.
@@ -265,7 +277,7 @@ function renderHome(own) {
       put(toggle.querySelector('span'), 'textContent', t(open ? 'hide' : 'show'));
     }
     patch(box, g.items, s => s.pane_id, cardHtml, s => { const b = document.createElement('div'); b._base = 'card'; return b; });
-    for (const el of box.children) { const s = state.sessions.get(el.dataset.key); put(el, 'className', `card b-${s.bucket}${s.pending?.destructive ? ' two-seals' : ''}${isSealed(s.pane_id, s.pending) ? ' stamped' : ''}`); }
+    for (const el of box.children) { const s = state.sessions.get(el.dataset.key); put(el, 'className', `card b-${s.bucket}${s.pending?.destructive ? ' two-seals' : ''}${isSealed(s.pane_id, s.pending) ? ' stamped' : ''}`); fillDead(el.querySelector('.c-dead'), s.pending); }
   }
   for (const pane of state.busy) setPaneActionsBusy(pane, true);
 }
@@ -1164,7 +1176,7 @@ function renderPrompt(p, status) {
   if (renderPrompt.pane === state.current && state.prompt?.fingerprint !== p?.fingerprint) noteArrival(state.current, p);
   renderPrompt.pane = state.current;
   state.prompt = p; state.promptStatus = status;
-  if (zone.dataset.sig === sig) return;
+  if (zone.dataset.sig === sig) { fillDead(zone.querySelector('.dead-note'), p); return; }
   const hold = (state.sealHold || 0) - performance.now(), pane = state.current;
   if (hold > 0 && pane === state.sealed?.pane && zone.querySelector('.stamp')) {
     clearTimeout(renderPrompt.held);
@@ -1189,9 +1201,10 @@ function renderPrompt(p, status) {
     const denyOnly = p.cut && !p.approvable;  // the record pinned every character: it can be answered like any other
     const why = {no_record: 'cutNoRecord', no_match: 'cutNoMatch', too_long: 'cutTooLong'}[p.cut_reason] || 'cutNote';
     const unseen = (p.hidden || []).join(', ');  // a command that is not what it looks like is answered once, here, never for the whole session
-    zone.innerHTML = `<div class="prompt${two}${p.full || denyOnly ? ' fit' : ''}${isSealed(state.current, p) ? ' stamped' : ''}"><h3>${p.destructive ? `${icon('seal', 15)}${icon('seal', 15)}<span>${esc(t('destructive'))}</span>` : esc(t('waitingApproval'))}</h3>${p.full ? `<p class="full-note">${esc(t('fullFromRecord'))}</p><pre class="full" tabindex="0">${esc(p.full)}</pre>` : `<pre>${esc(p.details)}</pre>`}${unseen ? `<p class="hidden-note">${esc(t('hiddenNote', {c: unseen}))}</p>` : ''}${p.hook_note ? `<p class="hook-note">${esc(p.hook_note)}</p>` : ''}${denyOnly ? `<p class="q cut-note">${esc(t(why))}</p>` : ''}${p.destructive && !denyOnly ? `<p class="hook-note two-note">${esc(t('twoSealsNote'))}</p>` : ''}
+    zone.innerHTML = `<div class="prompt${two}${p.full || denyOnly ? ' fit' : ''}${isSealed(state.current, p) ? ' stamped' : ''}"><h3>${p.destructive ? `${icon('seal', 15)}${icon('seal', 15)}<span>${esc(t('destructive'))}</span>` : esc(t('waitingApproval'))}</h3>${p.full ? `<p class="full-note">${esc(t('fullFromRecord'))}</p><pre class="full" tabindex="0">${esc(p.full)}</pre>` : `<pre>${esc(p.details)}</pre>`}${unseen ? `<p class="hidden-note">${esc(t('hiddenNote', {c: unseen}))}</p>` : ''}${p.hook_note ? `<p class="hook-note">${esc(p.hook_note)}</p>` : ''}${denyOnly ? `<p class="q cut-note">${esc(t(why))}</p>` : ''}<p class="dead-note" hidden></p>${p.destructive && !denyOnly ? `<p class="hook-note two-note">${esc(t('twoSealsNote'))}</p>` : ''}
       <div class="acts"><button class="deny" data-d="deny">${esc(t('deny'))}</button>${denyOnly ? '' : p.destructive ? `<button class="seal red" data-d="approve">${esc(t('review'))}</button>` : `<button class="seal" data-d="approve">${icon('seal', 18)}${esc(t('approve'))}</button>`}</div>
       ${!denyOnly && !p.full && roles.always && !p.destructive && !unseen ? `<details class="more"><summary>${esc(t('otherAnswers'))}</summary><p>${esc(t('alwaysNote'))}</p><button class="also" data-d="always">${esc(t('alwaysAllow'))}</button></details>` : ''}${isSealed(state.current, p) ? stampHtml(p) : ''}</div>`;
+    fillDead(zone.querySelector('.dead-note'), p);
     zone.querySelectorAll('[data-d]').forEach(b => b.onclick = () => decide(b.dataset.d, b));
     return;
   }

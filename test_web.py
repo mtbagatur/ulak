@@ -3646,3 +3646,61 @@ def test_the_list_does_not_move_under_a_finger_that_is_on_it(api_fixture):
     time.sleep(0.5)
     assert chrome.js("document.querySelector('.card').dataset.key") == first, "a second after the finger lifts the list still holds"
     chrome.wait(f"document.querySelector('.card').dataset.key === '{other}'")
+
+
+# --- the agent's own countdown to refusing a request ---
+TICKING = {**APPROVAL, "fingerprint": "ticking", "deadline": "1:32"}
+DEAD_NOTE = "(() => { const e = document.querySelector('%s'); return e && !e.hidden ? e.textContent : ''; })()"
+
+
+def test_the_open_request_says_when_the_agent_will_refuse_it_and_the_time_ticks_without_redrawing_the_answers(api_fixture):
+    chrome, api, url = api_fixture
+    chrome.resize(320, 568)
+    api.publish_prompt(TICKING)
+    open_first(chrome, url)
+    note = DEAD_NOTE % "#promptZone .dead-note"
+    chrome.wait(f"{note} === 'The agent will deny this itself in 1:32.'")
+    chrome.js(f"document.querySelector({json.dumps(APPROVE)}).mine = true")
+    api.publish_prompt({**TICKING, "deadline": "1:05"})
+    chrome.wait(f"{note} === 'The agent will deny this itself in 1:05.'")
+    assert chrome.js(f"document.querySelector({json.dumps(APPROVE)}).mine === true"), "the button under the finger is the same one"
+    box = chrome.js("(() => { const r = document.querySelector('#promptZone .dead-note').getBoundingClientRect(); return [r.height > 0, r.right <= innerWidth, r.bottom <= document.querySelector('#promptZone [data-d=deny]').getBoundingClientRect().top]; })()")
+    assert box == [True, True, True] and chrome.js("document.documentElement.scrollWidth") == 320
+    api.publish_prompt({**TICKING, "deadline": ""})
+    chrome.wait(f"{note} === ''")
+    time.sleep(0.8)
+    chrome.click(APPROVE)
+    wait_for(lambda: api.requests == [{"decision": "approve", "fingerprint": "ticking"}], "the yes is bound to the request, not to the time")
+
+
+def test_a_request_with_no_countdown_says_nothing_about_one(api_fixture):
+    chrome, api, url = api_fixture
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#promptZone [data-d=approve]') !== null")
+    assert chrome.js(DEAD_NOTE % "#promptZone .dead-note") == ""
+    assert chrome.js("[...document.querySelectorAll('#promptZone .dead-note')].every(e => e.getBoundingClientRect().height === 0)")
+
+
+@pytest.mark.parametrize("lang, printed, words", [
+    ("en", "1:32", "The agent will deny this itself in 1:32."),
+    ("en", "about 1 minute", "The agent will deny this itself in about 1 minute."),
+    ("tr", "0:45", "Ajan bunu 0:45 sonra kendisi reddedecek."),
+    ("tr", "about 2 minutes", "Ajan bunu yaklaşık 2 dakika sonra kendisi reddedecek."),
+    ("tr", "about 30 seconds", "Ajan bunu yaklaşık 30 saniye sonra kendisi reddedecek."),
+])
+def test_the_card_says_when_the_agent_will_refuse_and_keeps_its_buttons_while_the_time_ticks(api_fixture, lang, printed, words):
+    chrome, api, url = api_fixture
+    chrome.resize(320, 568)
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js(f"localStorage.setItem('lang', '{lang}')")
+    api.publish_prompt({**TICKING, "deadline": printed})
+    chrome.cdp("Page.navigate", url=url)
+    note = DEAD_NOTE % ".card .c-dead"
+    chrome.wait(f"{note} === {json.dumps(words)}")
+    assert chrome.js("document.documentElement.scrollWidth") == 320
+    chrome.js("document.querySelector('.card [data-act=approve]').mine = true")
+    api.publish_prompt({**TICKING, "deadline": "0:09"})
+    chrome.wait(f"{note}.includes('0:09')")
+    assert chrome.js("document.querySelector('.card [data-act=approve]').mine === true"), "a tick does not swap the button a finger is on"
+    api.publish_prompt({**TICKING, "deadline": ""})
+    chrome.wait(f"{note} === ''")

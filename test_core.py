@@ -3832,3 +3832,10 @@ def test_countdown_words_inside_the_command_stay_in_the_fingerprint():
     a = read_prompt(DEADLINE_SCREEN.replace("date +%s", "echo automatically deny this request in 1:32"), "claude")
     b = read_prompt(DEADLINE_SCREEN.replace("date +%s", "echo automatically deny this request in 9:59"), "claude")
     assert a["fingerprint"] != b["fingerprint"]
+
+def test_the_card_carries_the_countdown_so_the_list_can_say_it(monkeypatch, tmp_path):
+    async def screen(*args, **kwargs):
+        return DEADLINE_SCREEN
+    monkeypatch.setattr(api, "read_screen", screen)
+    card = asyncio.run(api.make_card({"pane_id": "w9:p1", "agent": "claude", "agent_status": "blocked", "cwd": str(tmp_path)}))
+    assert card["pending"]["deadline"] == "1:32" and "1:32" not in card["pending"]["details"]
