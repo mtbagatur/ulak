@@ -216,7 +216,21 @@ function patch(container, items, keyOf, htmlOf, make) {
   existing.forEach(el => el.remove());
 }
 function setTitle(waiting = [...state.sessions.values()].filter(s => s.bucket === 'blocked').length) { const text = (waiting ? `(${waiting}) ` : '') + t('appName'); if (document.title !== text) document.title = text; }
-function renderHome() {
+// A question that takes another's place while you are looking is not answered by the tap that was already on its way.
+const READ_FIRST = 700, arrived = new Map();
+const noteArrival = (pane, p) => { if (p?.fingerprint && arrived.get(pane)?.fingerprint !== p.fingerprint) arrived.set(pane, {fingerprint: p.fingerprint, at: performance.now()}); };
+function tooSoon(pane, p) {
+  const a = arrived.get(pane);
+  if (!a || a.fingerprint !== p?.fingerprint || performance.now() - a.at >= READ_FIRST) return false;
+  toast(t('justAppeared'), 'err');
+  return true;
+}
+// The list keeps still while a finger is on it and for a second after, so a tap lands on the card it was aimed at.
+const finger = {down: false, until: 0};
+$('#groups').addEventListener('pointerdown', () => { finger.down = true; });
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (finger.down) { finger.down = false; finger.until = performance.now() + 1000; } });
+function renderHome(own) {
+  if (own !== true && (finger.down || performance.now() < finger.until)) { clearTimeout(renderHome.still); renderHome.still = setTimeout(renderHome, 200); return; }
   const hold = (state.sealHold || 0) - performance.now();
   if (hold > 0 && $('#groups .stamp')) { clearTimeout(renderHome.held); renderHome.held = setTimeout(renderHome, hold); return; }
   const all = sorted();
@@ -257,12 +271,12 @@ function renderHome() {
 }
 $('#groups').addEventListener('click', e => {
   const fold = e.target.closest('[data-toggle]')?.dataset.toggle;
-  if (fold) { state[fold] = !state[fold]; if (fold === 'idleOpen') store.set('idleOpen', state.idleOpen ? '1' : '0'); renderHome(); return; }
+  if (fold) { state[fold] = !state[fold]; if (fold === 'idleOpen') store.set('idleOpen', state.idleOpen ? '1' : '0'); renderHome(true); return; }
   const card = e.target.closest('.card'); if (!card) return;
   const ab = e.target.closest('[data-archive]');
   if (ab) { e.stopPropagation(); setArchive(card.dataset.key, ab.getAttribute('aria-pressed') !== 'true', ab); return; }
   const pb = e.target.closest('[data-pin]');
-  if (pb) { e.stopPropagation(); const s = state.sessions.get(card.dataset.key); if (s) { const pane = card.dataset.key, k = pinKey(s); pins.has(k) ? pins.delete(k) : pins.add(k); renderHome(); savePins(); requestAnimationFrame(() => [...document.querySelectorAll('.card')].find(el => el.dataset.key === pane)?.querySelector('[data-pin]')?.focus({preventScroll: true})); } return; }
+  if (pb) { e.stopPropagation(); const s = state.sessions.get(card.dataset.key); if (s) { const pane = card.dataset.key, k = pinKey(s); pins.has(k) ? pins.delete(k) : pins.add(k); renderHome(true); savePins(); requestAnimationFrame(() => [...document.querySelectorAll('.card')].find(el => el.dataset.key === pane)?.querySelector('[data-pin]')?.focus({preventScroll: true})); } return; }
   const pane = card.dataset.key, a = e.target.closest('[data-act]');
   if (e.target.closest('[data-handoff-cancel]')) { e.stopPropagation(); cancelHandoff(pane, e.target.closest('[data-handoff-cancel]')); return; }
   if (a) { e.stopPropagation(); inlineDecide(pane, a.dataset.act, a); return; }
@@ -271,7 +285,7 @@ $('#groups').addEventListener('click', e => {
   go(pane);
 });
 async function inlineDecide(pane, decision, btn) {
-  const s = state.sessions.get(pane); if (!s || !s.pending) return;
+  const s = state.sessions.get(pane); if (!s || !s.pending || tooSoon(pane, s.pending)) return;
   const view = state.view, fingerprint = s.pending.fingerprint;
   const unlock = beginPaneAction(pane); if (!unlock) return;
   try {
@@ -287,7 +301,7 @@ async function inlineDecide(pane, decision, btn) {
   } finally { unlock(); }
 }
 async function cardChoose(pane, n, btn) {
-  const s = state.sessions.get(pane); if (!s || !s.pending) return;
+  const s = state.sessions.get(pane); if (!s || !s.pending || tooSoon(pane, s.pending)) return;
   const view = state.view, fingerprint = s.pending.fingerprint;
   const unlock = beginPaneAction(pane); if (!unlock) return;
   try {
@@ -414,7 +428,7 @@ function connect() {
     outbox.set(pane, session ? (outbox.get(pane) || []).filter(item => ownMail(pane, item)) : []); saveOutbox(pane);
     renderHome();
     if (session?.bucket !== 'blocked') dropCall(pane);
-    else if (was?.bucket !== 'blocked' || was.pending?.fingerprint !== session.pending?.fingerprint) callOut(session);
+    else if (was?.bucket !== 'blocked' || was.pending?.fingerprint !== session.pending?.fingerprint) { if (was) noteArrival(pane, session.pending); callOut(session); }
     if (pane !== state.current) return;
     if (session) { updateSessionHeader(); loadChat(); }
     else { closedBanner(); chatReadyView = state.view; updateConnection(); }
@@ -1147,6 +1161,8 @@ function renderPrompt(p, status) {
   const sig = p ? p.fingerprint + (p.options || []).map(o => o.checked).join() : status === 'blocked' ? 'unknown' : '';
   const confirmation = $('#sheet [data-confirm-approval]');
   if (confirmation && confirmation.dataset.fingerprint !== p?.fingerprint) hideSheet();
+  if (renderPrompt.pane === state.current && state.prompt?.fingerprint !== p?.fingerprint) noteArrival(state.current, p);
+  renderPrompt.pane = state.current;
   state.prompt = p; state.promptStatus = status;
   if (zone.dataset.sig === sig) return;
   const hold = (state.sealHold || 0) - performance.now(), pane = state.current;
@@ -1241,7 +1257,7 @@ async function decide(decision, btn, confirmation) {
     toast(errText('The approval screen changed; refresh'), 'err');
     return;
   }
-  if (!pane || !p) return;
+  if (!pane || !p || !confirmation && tooSoon(pane, p)) return;
   const unlock = beginPaneAction(pane); if (!unlock) return;
   try {
     const url = `/api/sessions/${encodeURIComponent(pane)}/approve`;
@@ -1283,7 +1299,7 @@ function confirmSheet(r, context, onYes) {
   };
 }
 async function choose(n, btn) {
-  const pane = state.current, p = state.prompt, view = state.view; if (!pane || !p) return;
+  const pane = state.current, p = state.prompt, view = state.view; if (!pane || !p || tooSoon(pane, p)) return;
   const unlock = beginPaneAction(pane); if (!unlock) return;
   try {
     const r = await act(btn, () => api(`/api/sessions/${encodeURIComponent(pane)}/choose`, {fingerprint: p.fingerprint, n}), p.multi ? '' : t('replySent'));

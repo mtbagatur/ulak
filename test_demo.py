@@ -89,6 +89,7 @@ def test_demo_refuses_an_answer_to_a_question_that_changed(site):
     chrome.wait("document.querySelector('.card[data-key=\"d3:p1\"] [data-act=approve]') !== null")  # once the queue is empty a third agent stops
     open_card(chrome, "d3:p1")
     assert text(chrome, "#promptZone pre") == "terraform plan -out=tf.plan"
+    time.sleep(0.8)  # a question that only just appeared is not answered by a tap; a person reads it first
     chrome.click(APPROVE)
     chrome.wait("document.querySelector('#toasts .err')?.textContent.includes('changed')")
     chrome.wait("document.querySelector('#promptZone pre')?.textContent === 'terraform apply tf.plan'")

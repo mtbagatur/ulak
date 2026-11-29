@@ -58,7 +58,9 @@ Read from each project's README on 27 November 2026, not from their code: "not d
 - **Pick HerdrChat** when you want a native app, a real terminal, subagent and workflow transcripts, an iPad layout, or several computers in one list.
 - **Pick ColliePWA** when you use tmux or zellij instead of Herdr, or want built-in voice input, themes and its durable-agent tools.
 - **Pick Ovis** when your phone cannot join a tailnet, or you want one app across desktop, phone and browser.
-- **Pick Ulak** when you want the phone to be able to answer and little else, every yes tied to the question you read, and code short enough to read before you trust it: about 6,200 lines of Python, JavaScript and CSS and four runtime dependencies.
+- **Pick [T3 Code](https://github.com/pingdotgg/t3code)** when you want a whole agent client of its own rather than a companion to Herdr: desktop and native phone apps, and richer usage and cost views than Ulak has. Its docs say background notifications on the phone need a T3 account, and that a new thread starts in "Full access".
+- **Pick Claude Code's own Remote Control** when Claude Code is the only agent you run and you are content for the session to travel through Anthropic's servers and your Claude account. Nothing Ulak does for Claude alone is a reason to choose it over that.
+- **Pick Ulak** when you want the phone to be able to answer and little else, every yes tied to the question you read, and code short enough to read before you trust it: about 6,250 lines of Python, JavaScript and CSS and four runtime dependencies.
 
 What Ulak does not do: no terminal, one computer, one person, Herdr only. Conversations are fullest for Claude Code, where the transcript is read directly; other agents are read from the screen.
 

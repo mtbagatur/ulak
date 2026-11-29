@@ -3175,6 +3175,7 @@ def test_full_command_ui_shows_the_whole_command_in_a_box_that_scrolls(api_fixtu
     assert seen == [True] * 5
     assert chrome.js("document.querySelector('#promptZone [data-d=approve]').getBoundingClientRect().bottom <= document.querySelector('#composer').getBoundingClientRect().top")
     assert chrome.js("document.documentElement.scrollWidth") == 320
+    time.sleep(0.8)  # a question that only just appeared is not answered by a tap
     chrome.click(APPROVE)
     wait_for(lambda: api.requests, "the approval")
     assert api.requests[-1]["fingerprint"] == "full-approval" and api.requests[-1]["decision"] == "approve"
@@ -3600,3 +3601,48 @@ def test_a_refused_archive_leaves_the_card_where_it_was_and_says_so(api_fixture)
     chrome.js(f"{ARCH.format('idle')}.click()")
     chrome.wait("!!document.querySelector('.toast')")
     assert chrome.js("document.querySelector('.toast').textContent") == "Could not archive" and chrome.js("!!document.querySelector('.g-idle .card') && !document.querySelector('.g-archived')")
+
+
+def test_a_question_that_appears_under_the_finger_is_not_answered_by_that_tap(api_fixture):
+    chrome, api, url = api_fixture
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelector('[data-act=approve]') !== null")
+    api.publish_prompt({**APPROVAL, "details": "git push --force", "fingerprint": "sudden"})
+    chrome.wait("document.querySelector('.card').textContent.includes('git push --force')")
+    chrome.click("[data-act=approve]")
+    chrome.wait("document.querySelector('#toasts')?.textContent.includes('just appeared')")
+    assert api.requests == []
+    time.sleep(0.8)
+    chrome.click("[data-act=approve]")
+    wait_for(lambda: api.requests == [{"decision": "approve", "fingerprint": "sudden"}], "the second, read, tap is sent")
+
+
+def test_a_question_that_replaces_another_in_the_open_session_waits_to_be_read(api_fixture):
+    chrome, api, url = api_fixture
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#promptZone [data-d=approve]') !== null")
+    api.publish_prompt({**APPROVAL, "details": "git push --force", "fingerprint": "sudden"})
+    chrome.wait("document.querySelector('#promptZone').textContent.includes('git push --force')")
+    chrome.click("#promptZone [data-d=deny]")
+    chrome.wait("document.querySelector('#toasts')?.textContent.includes('just appeared')")
+    assert api.requests == []
+    time.sleep(0.8)
+    chrome.click("#promptZone [data-d=deny]")
+    wait_for(lambda: api.requests == [{"decision": "deny", "fingerprint": "sudden"}], "the second, read, tap is sent")
+
+
+def test_the_list_does_not_move_under_a_finger_that_is_on_it(api_fixture):
+    chrome, api, url = api_fixture
+    api.cards = [card("idle", pane_id="w1:p1", project="alpha"), card("idle", pane_id="w1:p2", project="beta")]
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelectorAll('.card').length === 2")
+    first = chrome.js("document.querySelector('.card').dataset.key")
+    other = "w1:p2" if first == "w1:p1" else "w1:p1"
+    chrome.js("document.querySelector('#groups').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+    api.events.append({"type": "session", "session": card("blocked", pane_id=other, project="mover", pending=APPROVAL)})
+    time.sleep(0.6)
+    assert chrome.js("document.querySelector('.card').dataset.key") == first
+    chrome.js("window.dispatchEvent(new PointerEvent('pointerup', {bubbles: true}))")
+    time.sleep(0.5)
+    assert chrome.js("document.querySelector('.card').dataset.key") == first, "a second after the finger lifts the list still holds"
+    chrome.wait(f"document.querySelector('.card').dataset.key === '{other}'")
