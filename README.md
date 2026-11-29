@@ -15,6 +15,8 @@
 
 ![Ulak demo: an approval, a push that needs two seals, and an answer refused because the question changed](docs/demo.gif)
 
+The scene to see first, in the [live demo](https://ulak.tahabagatur.com/demo/): wait for **sadrazam** to stop and approve it. The question changes while you are reading, so Ulak refuses your tap, shows the new question and writes the refusal to the log.
+
 ## The problem
 
 An agent stops and asks: *run this?* You are not at your desk. The usual answer is to put a terminal on your phone, which also puts your whole machine on your phone, and a tap on a small screen can land on a question that changed a second ago.
@@ -77,7 +79,7 @@ What Ulak does not do: no terminal, one computer, one person, Herdr only. Conver
   <sub>Demo data, retaken with <code>python tools/shots.py</code>. <a href="docs/screenshots/tr">Turkish screenshots</a>.</sub>
 </p>
 
-- **See what needs you.** Sessions are grouped as Needs you, Working, Just finished (for five minutes) and Idle. Pins live on the server, so every device shows the same list. A quiet session can be archived: its card goes to a folded shelf at the bottom and comes back by itself the moment the session works again or needs you. The session is not closed.
+- **See what needs you.** Sessions are grouped as Needs you, Working, Just finished (for five minutes) and Idle. Pins live on the server, so every device shows the same list. A quiet session can be archived: its card goes to a folded shelf at the bottom and comes back by itself the moment the session works again or needs you. The session is not closed. A Claude Code turn that ended on a usage limit or an API error is not called done: its card and its notification say *Hit the limit* or *Stopped on an error*, read from the transcript. Each state has a mark of its own shape as well as its own colour.
 - **Read it like a chat.** Claude Code transcripts become messages with their headings, lists and tables, and code blocks you can copy with one tap. Subagents show as cards that say what they were asked and whether they are done.
 - **Work that went well folds away.** In a Claude Code conversation a turn's reads, edits and commands collapse into one line you can open, edits with their diff. Other agents keep no record Ulak can read this way, so theirs is shown as the text on their screen. A command that failed and a request you refused never fold; they stay in sight.
 - **Know how much room is left.** The header of a Claude conversation shows the context in use and how long the prompt cache still lives, both read from the transcript, how many subagents are still out, and a ring for the tightest usage limit. The same line is on the session's card on the home screen; a cache past its lifetime is called cold. Context and cache are Claude only; the Claude limit needs `limit_files`, Codex limits need no setup.
@@ -203,6 +205,15 @@ python -m pytest -q
 ```
 
 Browser cases use Chrome or Chromium with a loopback-only fake API. They skip when a browser is unavailable.
+
+## Maintenance
+
+Ulak is one person's project, and a fair question is whether it will still be looked after in six months. No promise is made here; this is what you can check instead:
+
+- The [commit history](https://github.com/mtbagatur/ulak/commits/main) shows how often it changes. The first commit is from 20 November 2026.
+- Every push runs the tests (the badge at the top), more than 700 of them.
+- The code is short enough to read and to take over: the line count and the four runtime dependencies are given above, and the license is MIT.
+- It has been checked on an iPhone (Safari 27.2) with Ulak added to the Home Screen, which iOS requires before a web app may send notifications.
 
 ## License
 
