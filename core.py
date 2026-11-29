@@ -501,13 +501,13 @@ PUSH_TEXT = {
 def build_push(session, prompt=None, destructive=False, lang="en", short=False):
     """Human push: title = project, body = the command/question or last output, tap opens the pane.
 
-    `project` and `raw` are language-neutral (for the history list); `title`/`body` are in `lang`.
+    `project`, `raw` and `failed` are language-neutral (for the history list); `title`/`body` are in `lang`.
     """
     text = PUSH_TEXT.get(lang, PUSH_TEXT["en"])
     status = session.get("status")
     pane = session.get("pane_id", "")
     project = project_name(session)
-    raw = ""
+    raw = failed = ""
     if status == "blocked":
         if prompt and prompt.get("details"):
             first = [l.strip() for l in prompt["details"].splitlines() if l.strip() and not re.search(r"requires approval|^Tip:|^Bash command$", l, re.I)]
@@ -521,9 +521,10 @@ def build_push(session, prompt=None, destructive=False, lang="en", short=False):
     else:
         raw = lock_screen(session.get("preview") or "", 140)
         body = raw or text["finished"]
-        title = f"{project} · {text.get(session.get('failed') or 'done', text['done'])}"
+        failed = session.get("failed") if session.get("failed") in ("limit", "error") else ""
+        title = f"{project} · {text[failed or 'done']}"
     return {"pane": pane, "status": status, "title": title, "body": body, "tag": f"ulak-{pane}", "url": f"/?pane={pane}",
-            "project": project, "raw": raw, "destructive": bool(destructive)}
+            "project": project, "raw": raw, "destructive": bool(destructive), "failed": failed}
 
 
 HANDOFF_TEXT = {

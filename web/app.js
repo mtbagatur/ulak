@@ -1838,7 +1838,7 @@ if ('serviceWorker' in navigator) {
 // ---------- notification history ----------
 $('#history').onclick = e => act(e.currentTarget, async () => {
   const [{items}, audit] = await Promise.all([api('/api/notifications'), api('/api/audit')]);
-  const rows = items.length ? items.map(n => `<button class="card b-${n.status === 'blocked' ? 'blocked' : 'done'}" data-pane="${esc(n.pane || '')}"><b>${esc(histTitle(n))}</b><div>${esc(histBody(n))}</div><small>${ago(n.ts)}</small></button>`).join('') : `<div class="empty">${t('noNotifs')}</div>`;
+  const rows = items.length ? items.map(n => `<button class="card b-${n.status === 'blocked' ? 'blocked' : 'done'}${histFailed(n) ? ' b-failed' : ''}" data-pane="${esc(n.pane || '')}"><b>${esc(histTitle(n))}</b><div>${esc(histBody(n))}</div><small>${ago(n.ts)}</small></button>`).join('') : `<div class="empty">${t('noNotifs')}</div>`;
   const outcome = a => a.decision === 'auto-handoff' ? `Ulak · ${I18N.en['hoA' + a.outcome] ? t('hoA' + a.outcome) : a.outcome}${a.reason ? `: ${a.reason}` : ''}` : a.outcome === 'refused' ? `${t('outRefused')}: ${errText(a.reason)}` : a.outcome === 'confirm_requested' ? t('outConfirm') : a.outcome === 'timeout' ? `${t('outTimeout', {n: (/[\d.]+/.exec(a.reason || '') || [''])[0]})} · ${arrival(a)}` : `${t(DECIDED[a.decision] || 'sent')} · ${arrival(a)}`;
   const decisions = audit.items.length ? audit.items.map(a => `<div class="audit ${a.outcome === 'refused' ? 'no' : ''}"><b>${esc(a.project || a.pane)}</b><span>${esc(outcome(a))}</span>${a.command ? `<pre>${esc(a.command)}</pre>` : ''}<small>${esc(a.login || (a.outcome === 'timeout' ? 'Ulak' : ''))} · ${esc(new Date(a.ts * 1000).toLocaleString(LANG === 'tr' ? 'tr-TR' : 'en-GB', {dateStyle: 'medium', timeStyle: 'short'}))}</small></div>`).join('') : `<div class="empty">${t('noDecisions')}</div>`;
   showSheet(`<h3 class="sr-only">${esc(t('history'))}</h3><div class="tabs" role="tablist"><button role="tab" data-tab="notifications" aria-selected="true">${esc(t('notifications'))}</button><button role="tab" data-tab="decisions" aria-selected="false">${esc(t('decisions'))}</button></div>
@@ -1851,7 +1851,8 @@ $('#history').onclick = e => act(e.currentTarget, async () => {
 });
 
 const handoffKind = n => { const kind = String(n.status || '').startsWith('handoff-') ? n.status.slice(8) : ''; return I18N.en['hoN' + kind] ? kind : ''; };
-function histTitle(n) { return handoffKind(n) ? t('hoTitle', {p: n.project || n.pane || ''}) : n.project ? t(n.status === 'blocked' ? 'needsYouTitle' : 'doneTitle', {p: n.project}) : (n.title || ''); }
+const histFailed = n => n.status !== 'blocked' && FAILED.includes(n.failed) ? n.failed : '';
+function histTitle(n) { return handoffKind(n) ? t('hoTitle', {p: n.project || n.pane || ''}) : n.project ? t(n.status === 'blocked' ? 'needsYouTitle' : histFailed(n) ? histFailed(n) + 'Title' : 'doneTitle', {p: n.project}) : (n.title || ''); }
 function histBody(n) { const b = n.body || ''; if (handoffKind(n)) return t('hoN' + handoffKind(n), {n: +(handoffGrace / 60).toFixed(1), reason: b}); return n.project ? (b || t(n.status === 'blocked' ? 'askBody' : 'finishedBody')) : b; }
 
 // ---------- language ----------

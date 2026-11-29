@@ -3879,3 +3879,13 @@ def test_an_error_the_conversation_moved_past_is_not_a_failure(monkeypatch, tmp_
 def test_an_agent_still_working_past_an_error_has_not_failed(monkeypatch, tmp_path):
     # Claude Code tries again by itself after some errors; until it stops, nothing has ended.
     assert _stopped(monkeypatch, tmp_path, API_ERROR, status="working")["failed"] == ""
+
+
+def test_the_history_keeps_how_the_turn_ended(monkeypatch, tmp_path):
+    card = _stopped(monkeypatch, tmp_path, API_ERROR)
+    assert api.build_push(card)["failed"] == "limit" and api.build_push({**card, "failed": ""})["failed"] == ""
+    assert api.build_push({**card, "status": "blocked"})["failed"] == ""  # a session that waits for you did not end
+    monkeypatch.setattr(api, "STATE", tmp_path)
+    api.log_notification(api.build_push(card))
+    api.log_notification({"pane": "w1:p1", "status": "done"})
+    assert [i["failed"] for i in json.loads((tmp_path / "notifications.json").read_text())] == ["limit", ""]

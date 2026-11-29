@@ -777,7 +777,7 @@ def log_notification(payload):
     try:
         items = read_json(path, list)
         items.append({"ts": time.time(), "pane": payload.get("pane"), "status": payload.get("status"), "project": payload.get("project"),
-                      "body": payload.get("raw", ""), "destructive": payload.get("destructive", False)})
+                      "body": payload.get("raw", ""), "destructive": payload.get("destructive", False), "failed": payload.get("failed", "")})
         save_file(path, json.dumps(items[-100:], ensure_ascii=False))
     except OSError:
         pass

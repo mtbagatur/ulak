@@ -3852,3 +3852,16 @@ def test_each_state_has_a_mark_of_its_own_shape(api_fixture):
     fits = """[...document.querySelectorAll('.card .state')].every(e => { const r = e.getBoundingClientRect(), d = e.querySelector('.d').getBoundingClientRect(),
         w = e.querySelector('span:not(.d)').getBoundingClientRect(); return r.height < 24 && d.top >= r.top && d.bottom <= r.bottom && d.left >= r.left && d.right <= w.left; })"""
     assert chrome.js(fits)
+
+
+@pytest.mark.parametrize("lang,limit,error,done", [("", "fixture · hit the limit", "fixture · stopped on an error", "fixture · done"),
+                                                    ("tr", "fixture · limite takıldı", "fixture · hata ile durdu", "fixture · bitti")])
+def test_the_history_does_not_call_a_failed_turn_done(api_fixture, lang, limit, error, done):
+    chrome, api, url = api_fixture
+    note = lambda **more: {"ts": time.time(), "pane": PANE, "status": "done", "body": "You've hit your limit", "project": "fixture", "destructive": False, **more}
+    api.notifications = [note(failed="limit"), note(failed="error"), note(failed=""), note(), note(failed="<img src=x onerror=window.pwned=1>")]
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js(f"localStorage.setItem('lang', {json.dumps(lang)})")
+    open_history(chrome, url)
+    rows = chrome.js("[...document.querySelectorAll('#sheet [data-panel=notifications] .card')].map(e => [e.querySelector('b').textContent, e.classList.contains('b-failed')])")
+    assert rows == [[limit, True], [error, True], [done, False], [done, False], [done, False]] and chrome.js("window.pwned") is None
