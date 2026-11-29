@@ -217,6 +217,8 @@ Ulak is one person's project, and a fair question is whether it will still be lo
 - The code is short enough to read and to take over: the line count and the four runtime dependencies are given above, and the license is MIT.
 - It has been checked on an iPhone (Safari 27.2) with Ulak added to the Home Screen, which iOS requires before a web app may send notifications.
 
+<p align="center"><img src="docs/screenshots/lock-screen.png" alt="An Ulak notification on the lock screen of that iPhone: the project, that the turn is done, and the agent's last lines" width="390"></p>
+
 ## License
 
 MIT
