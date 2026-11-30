@@ -263,3 +263,40 @@ def test_demo_shows_one_handoff_counting_down_and_one_switched_off(site):
     site.click("#sheet [role=switch]")
     site.wait("state.sessions.get('d6:p1').handoff.on === true && !document.querySelector('#sheet [role=switch]').disabled")
     assert site.js("document.querySelector('#sheet [role=switch]').getAttribute('aria-checked')") == "true"
+
+
+def test_demo_search_finds_what_was_said_and_opens_the_conversation_there(site):
+    chrome = site
+    open_card(chrome, "d1:p1")
+    chrome.click("#sSearch")
+    chrome.js("(() => { const i = document.querySelector('#sheet input'); i.value = 'JITTER'; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    chrome.wait("document.querySelector('#sheet .hit, #sheet .hits p') !== null")
+    assert chrome.js("[...document.querySelectorAll('#sheet .hit mark')].map(m => m.textContent).join()") == "jitter"  # found whatever the case
+    assert "closed" not in text(chrome, "#sheet .hits")
+    chrome.js("[...document.querySelectorAll('#sheet .hit')].at(-1).click()")
+    chrome.wait("document.querySelector('#messages .msg.found') !== null")
+    assert "jitter" in text(chrome, "#messages .msg.found")
+    assert chrome.js("document.querySelector('#messages .earlier button') !== null")  # what came before it is one tap away
+    chrome.click("#messages .earlier button")
+    chrome.wait("document.querySelector('#messages .past .msg') !== null")
+    assert "one run in ten" in text(chrome, "#messages .past")
+
+
+def test_demo_archive_puts_a_card_away_and_it_comes_back_when_the_session_works_again(site):
+    chrome = site
+    shelf = "document.querySelector('.idle-toggle[data-toggle=archOpen]')"
+    chrome.click('.card[data-key="d5:p1"] .arch')
+    chrome.wait(f"{shelf} !== null")
+    chrome.click(".idle-toggle[data-toggle=archOpen]")
+    chrome.wait("""document.querySelector('#archivedCards .card[data-key="d5:p1"]') !== null""")
+    chrome.click('.card[data-key="d4:p1"] .arch')  # a working one may be put away too
+    chrome.wait("document.querySelectorAll('#archivedCards .card').length === 2")
+    chrome.js("fetch('/api/sessions/d1:p1/archive', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: true})}).then(r => { window.refused = r.status; })")
+    chrome.wait("window.refused === 409")  # one that waits for you stays in sight
+    open_card(chrome, "d5:p1")
+    chrome.js("(() => { const i = document.querySelector('#message'); i.value = 'One more thing'; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    chrome.click("#send")
+    chrome.click("#back")
+    chrome.wait("""document.querySelector('.card[data-key="d5:p1"] .c-woke') !== null""")
+    assert "working again" in text(chrome, '.card[data-key="d5:p1"] .c-woke')
+    assert chrome.js("document.querySelectorAll('#archivedCards .card').length") == 1

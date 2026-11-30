@@ -130,12 +130,15 @@
   const streams = new Set();
   const emit = message => streams.forEach(s => s.ready && s.onmessage?.({data: JSON.stringify(localise(message))}));
   const find = pane => sessions.find(s => s.pane_id === pane);
-  const view = ({hint, ...s}) => ({...s, ...(handoff(s) ? {handoff: handoff(s)} : {}), meters: METERS[s.pane_id] || {}, bucket: s.status === 'done' && now() - s.since > 300 ? 'idle' : s.status});  // done is news for five minutes
+  const view = ({hint, ...s}) => ({...s, archived: !!s.archived, ...(handoff(s) ? {handoff: handoff(s)} : {}), meters: METERS[s.pane_id] || {}, bucket: s.status === 'done' && now() - s.since > 300 ? 'idle' : s.status});  // done is news for five minutes
   function set(s, patch) {
     const was = s.status;
     Object.assign(s, patch);
     if (s.status !== was) {
       s.since = now();
+      // An archived card comes back by itself: a quiet one when it works again or asks, one put away mid-turn when that turn asks or ends.
+      const woke = !s.archived ? '' : s.status === 'blocked' ? 'asked' : s.archived === 'working' ? (s.status === 'done' ? 'finished' : '') : s.status === 'working' ? 'working' : '';
+      if (woke) Object.assign(s, {archived: false, woke});
       if (s.status === 'blocked') notes.unshift({ts: now(), pane: s.pane_id, status: 'blocked', title: s.project, body: needs(s.pending?.details || '')});
       if (s.status === 'done') notes.unshift({ts: now(), pane: s.pane_id, status: 'done', title: s.project, body: s.preview});
     }
@@ -179,11 +182,25 @@
     if (!sessions.some(x => x.status === 'blocked')) later(8, infraAsks);  // the queue is empty: time to watch the answer arrive, then a third agent stops
     return [200, {ok: true, next: sessions.find(x => x !== s && x.status === 'blocked')?.pane_id || null}];
   }
-  function chat(pane) {
+  // A conversation here is one list; a place in it is a message's position, where the real server counts bytes in a file.
+  function search(pane, q) {
+    if (!find(pane)) return [404, {detail: 'Session not found'}];
+    if (q.length < 2 || q.length > 80) return [400, {detail: 'Search for 2 to 80 characters'}];
+    const fold = text => text.replace(/[İIı]/g, 'i').toLowerCase(), needle = fold(q), hits = [];
+    (chats[pane] || []).forEach((m, offset) => {
+      const said = m.text && !m.tool && (m.role === 'user' || m.role === 'assistant') ? localise(m.text) : '', at = fold(said).indexOf(needle);
+      if (at < 0) return;
+      const from = Math.max(0, at - 40), snippet = (from ? '…' : '') + said.slice(from, at + needle.length + 80).replace(/\s+/g, ' '), lead = at - from + (from ? 1 : 0);
+      hits.unshift({role: m.role, ts: new Date((now() - 60 * ((chats[pane].length - offset) || 1)) * 1000).toISOString(), title: '', snippet, at: [lead, lead + needle.length], near: true, offset, conversation: 'demo'});
+    });
+    return {hits, partial: false};
+  }
+  function chat(pane, from = 0) {
     const s = find(pane);
     if (!s) return [404, {detail: 'Session not found'}];
     const p = s.pending, labels = {approve: 'Yes', always: "Yes, and don't ask again", deny: 'No'};
-    return [200, {messages: chats[pane] || [], source: 'transcript', status: s.status, hint: s.hint, session: view(s), meters: METERS[pane] || {}, now: now(),
+    const all = chats[pane] || [], start = from > 0 && from < all.length ? from : 0;
+    return [200, {messages: all.slice(start), ...(start ? {start} : {}), conversation: 'demo', source: 'transcript', status: s.status, hint: s.hint, session: view(s), meters: METERS[pane] || {}, now: now(),
       prompt: p && {...p, options: p.roles.map((role, i) => ({n: i + 1, label: labels[role], role}))},
       receipt: audit.find(a => a.pane === pane && a.outcome === 'sent') || null}];
   }
@@ -238,12 +255,14 @@ diff --git a/tests/test_retry.py b/tests/test_retry.py
   const PROJECTS = {projects: ['panel', 'tugra', 'kurmay'].map(name => ({name, path: `/home/you/projects/${name}`, display: `~/projects/${name}`})),
     tools: {claude: ['sonnet', 'opus'], codex: [], agy: []}};
 
-  function route(method, path, body) {
+  function route(method, path, body, query = new URLSearchParams()) {
     const [, pane, verb] = path.replace(/\/handoff\/cancel$/, '/unhand').match(/^\/api\/sessions\/([^/]+)\/(\w+)$/) || [];
     const s = pane && find(pane);
     if (method === 'GET') {
       if (path === '/api/sessions') return sessions.map(view);
-      if (verb === 'chat') return chat(pane);
+      if (verb === 'chat') return chat(pane, +query.get('from') || 0);
+      if (verb === 'history') return s ? {messages: (chats[pane] || []).slice(0, +query.get('before') || 0), start: 0} : [404, {detail: 'Session not found'}];
+      if (verb === 'search') return search(pane, (query.get('q') || '').trim());
       if (verb === 'commands') return {commands: COMMANDS};
       if (verb === 'changes') return changes(pane);
       if (verb === 'screen') return screen(pane);
@@ -262,6 +281,13 @@ diff --git a/tests/test_retry.py b/tests/test_retry.py
     if (verb === 'handoff' || verb === 'unhand') {
       if (!handoff(s)) return [409, {detail: 'Automatic handoff is for Claude sessions only'}];
       HANDOFF[pane] = verb === 'unhand' ? {...HANDOFF[pane], phase: 'held', due: null} : {on: !!body.on, phase: 'armed', due: null};
+      emit({type: 'session', session: view(s)});
+      return view(s);
+    }
+    if (verb === 'archive') {
+      if (body.on && s.status === 'blocked') return [409, {detail: 'A session that is waiting for you cannot be archived'}];
+      delete s.woke;
+      s.archived = body.on ? (s.status === 'working' ? 'working' : 'quiet') : false;
       emit({type: 'session', session: view(s)});
       return view(s);
     }
@@ -290,7 +316,7 @@ diff --git a/tests/test_retry.py b/tests/test_retry.py
     let body = {};
     try { if (typeof options.body === 'string') body = JSON.parse(options.body); } catch {}
     await new Promise(resolve => setTimeout(resolve, 40));
-    const result = route((options.method || 'GET').toUpperCase(), decodeURIComponent(url.pathname), body);
+    const result = route((options.method || 'GET').toUpperCase(), decodeURIComponent(url.pathname), body, url.searchParams);
     const [status, data] = Array.isArray(result) && typeof result[0] === 'number' ? result : [200, result];
     return new Response(JSON.stringify(localise(data)), {status, headers: {'Content-Type': 'application/json'}});
   };
