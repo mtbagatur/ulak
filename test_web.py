@@ -865,6 +865,61 @@ def test_both_themes_define_the_same_colours_and_stay_readable():
         assert _contrast(p["zer-ink"], p["seal"]) >= 4.5 and _contrast("#ffffff", p["lal"]) >= 4.5, name
 
 
+# Who may wear gold as a surface and who may wear ruby, and for which job. A rule that is not here fails the test below.
+SEAL_MAY = {
+    "web/style.css": {
+        "the mark": [".top h1 .mark .w", ".stamp .w"],
+        "waits for you": [".card.b-blocked", ".b-blocked .d", ".prompt", ".toast.call"],
+        "the press that answers or sends": ["button.primary", "button.seal", ".send", ".jump"],
+        "the choice that is on": [".switch[aria-checked=true] i", ".opt.on .n", ".seg button.on"],
+        "first warning on a limit": [".lv.warn i"],
+    },
+    "site/site.css": {
+        "the mark": [".mark .w", ".sign .w"],
+        "the press that answers or sends": [".btn.seal", ".btn.seal:hover"],
+        "the app and what is ours": [".phone", ".choices .own"],
+        "a point on the list or the road": [".facts li::before", ".road li::before"],
+    },
+}
+LAL_MAY = {
+    "web/style.css": {
+        "needs two seals": ["button.seal.red", ".card.two-seals", ".seals", ".two-seals .d", ".two-seals .state", ".two-seals .stamp .w",
+                            ".prompt.two-seals", ".prompt.two-seals h3", ".tag"],
+        "failed or refused": [".conn.bad", ".b-failed .d::before,.b-failed .d::after", ".b-failed .state", ".act.bad", ".act.bad .h b", ".toast.err"],
+        "removed": ["button.danger", ".run .del", ".step .diff .d"],
+        "limit nearly used": [".lv.hot i"],
+    },
+    "site/site.css": {
+        "needs two seals": [".road li.two::before", ".two .stop"],
+    },
+}
+
+
+def _wearers(path, names):
+    css = re.sub(r"/\*.*?\*/", "", (WEB.parent / path).read_text(), flags=re.S)
+    wears = re.compile(r"var\(--(?:%s)[,)]" % "|".join(names))
+    return {sel.strip() for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if wears.search(body)}
+
+
+def test_gold_and_ruby_are_worn_only_by_the_rules_that_have_a_job_for_them():
+    for may, names in ((SEAL_MAY, ["seal"]), (LAL_MAY, ["lal", "lal-t"])):
+        for path, jobs in may.items():
+            allowed = [sel for sels in jobs.values() for sel in sels]
+            assert len(allowed) == len(set(allowed)), f"{path}: a rule is listed under two jobs"
+            found = _wearers(path, names)
+            assert found - set(allowed) == set(), f"{path}: --{names[0]} on a rule with no job for it"
+            assert set(allowed) - found == set(), f"{path}: listed but no longer wears --{names[0]}"
+    # The colours are named once per theme; a rule that writes the hex itself would slip past the list.
+    for path in ("web/style.css", "site/site.css"):
+        css = (WEB.parent / path).read_text().lower()
+        dark, light = _palettes()
+        for name in ("seal", "lal", "lal-t"):
+            for p in (dark, light):
+                defined = css.count(f"--{name}:{p[name].lower()}")
+                extra = 1 if name == "seal" and p["zer"].lower() == p["seal"].lower() and f"--zer:{p['zer'].lower()}" in css else 0
+                assert css.count(p[name].lower()) == defined + extra, f"{path}: {p[name]} written outside its name"
+
+
 def test_light_theme_follows_the_system_setting(api_fixture):
     chrome, api, url = api_fixture
     dark, light = _palettes()

@@ -1926,6 +1926,21 @@ def test_herdr_error_keeps_the_known_session(monkeypatch, tmp_path):
     assert [m["text"] for m in r["messages"]] == ["the old conversation"]
 
 
+@pytest.mark.parametrize("sid,preview", [("new-session", "the new conversation"), (None, "the cleared screen")])
+def test_claude_closed_and_opened_again_in_a_pane_leaves_the_old_conversation_behind(monkeypatch, tmp_path, sid, preview):
+    # Measured on Herdr 30.11.2026: after /exit agent.get names no agent and no session; a second `claude` in the same pane
+    # had a new session id within 2 s. Before the folder is trusted the agent is named with no session yet (sid None); the card then shows the screen.
+    fake, c, h = _cleared(monkeypatch, tmp_path)
+    fake.sid = sid
+    asyncio.run(api.handle_event({"event": "pane.agent_detected", "data": {"pane_id": "w9:p1"}}))
+    assert (api.raw_agents["w9:p1"].get("agent_session") or {}).get("value") == sid
+    assert api.sessions["w9:p1"]["preview"] == preview
+    path, _ = api.transcript_of("w9:p1")
+    assert (path.name if path else None) == ("new.jsonl" if sid else None)
+    r = c.get("/api/sessions/w9:p1/chat", headers=h).json()
+    assert r["conversation"] == (sid or "") and "the old conversation" not in json.dumps(r["messages"])
+
+
 def test_typed_slash_commands_are_part_of_the_conversation(tmp_path):
     def user(content, **extra):
         return json.dumps({"type": "user", "timestamp": "2026-11-27T10:00:00Z", "message": {"content": content}, **extra})
