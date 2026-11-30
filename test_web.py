@@ -3912,7 +3912,7 @@ def test_problems_only_shows_what_failed_or_was_refused_and_says_so_when_there_i
     chrome.wait("document.querySelector('#messages .run') !== null")
     chrome.click("#sMenu")
     chrome.wait("document.querySelector('#sheet [data-read]') !== null")
-    assert chrome.js("[...document.querySelectorAll('#sheet [data-read]')].map(b => b.textContent + ':' + b.getAttribute('aria-pressed'))") == ["Everything:true", "Answers:false", "Problems:false"]
+    assert chrome.js("[...document.querySelectorAll('#sheet [data-read]')].map(b => b.textContent + ':' + b.getAttribute('aria-pressed'))") == ["All:true", "Answers:false", "Problems:false"]
     assert chrome.js("(() => { const s = document.querySelector('#sheet .seg'), r = s.getBoundingClientRect(); return s.scrollWidth <= s.clientWidth && r.right <= 320 && [...s.children].every(b => b.scrollWidth <= b.clientWidth); })()")
     chrome.click("#sheet [data-read=problems]")
     wait_for(lambda: chrome.js(SHOWN) == ["act bad", "act denied"], "only the failure and the refusal are left")

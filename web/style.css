@@ -395,7 +395,7 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 .plist{max-height:34dvh;overflow-y:auto;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}
 .plist button{text-align:left;background:var(--card);display:flex;justify-content:space-between;gap:8px}
 .plist button small{color:var(--muted)}.plist button.on{outline:2px solid var(--zer)}
-.seg{display:flex;gap:6px;margin-bottom:10px}.seg.tight button{min-width:0;padding-left:6px;padding-right:6px}.seg button{flex:1;background:var(--card)}.seg button.on{background:var(--seal);color:var(--zer-ink)}
+.seg{display:flex;gap:6px;margin-bottom:10px}.seg.tight button{min-width:0;padding-left:4px;padding-right:4px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.seg button{flex:1;background:var(--card)}.seg button.on{background:var(--seal);color:var(--zer-ink)}
 .sheet .acts{margin-top:6px}
 .sheet .note{font-size:13px;color:var(--muted)}
 .term{margin:0;padding:10px 12px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;font:11.5px/1.4 ui-monospace,"SF Mono",Menlo,monospace;color:var(--strong);white-space:pre;overflow:auto;max-height:62dvh;min-height:30dvh;user-select:text;-webkit-user-select:text;overscroll-behavior:contain}
