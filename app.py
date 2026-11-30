@@ -58,6 +58,7 @@ def approval_timeout(config):
 
 
 APPROVAL_TIMEOUT = approval_timeout(CONFIG)
+LIMIT_ALERTS = CONFIG.get("limit_alerts") is True  # off unless asked for: tell the phone when a usage window passes 80% and 95%
 HANDOFF = handoff.settings(CONFIG)
 for _warning in HANDOFF["warnings"]:
     print(f"auto_handoff: {_warning}", flush=True)
@@ -65,7 +66,8 @@ handoffs = {}       # pane -> where its automatic handoff stands (handoff.fresh 
 waiting = {}        # pane -> (prompt fingerprint, when Ulak first saw it waiting)
 sessions = {}       # pane -> card (what the phone shows)
 raw_agents = {}     # pane -> last agent record from herdr
-archived = {}       # pane -> the terminal ("born") whose card was put away
+archived = {}       # pane -> the terminal ("born") whose card was put away; "+working" after it when it was put away mid-turn
+woke = {}           # pane -> why its card came back from the archive by itself, kept while the card stays in that state
 since = {}          # pane -> {"status", "ts"}
 active = {}         # pane -> when the conversation last moved
 active_saved = 0.0
@@ -243,16 +245,32 @@ def save_archive():
         pass
 
 
+BUSY = "+working"
+
+
 def mark_archived(card):
-    """Put the archive mark on a card that is still quiet; drop the mark for good once the session stirs or the terminal is another one."""
+    """Keep a put-away card put away while its session is as it was left; once it stirs, drop the mark for good and say on the card why it is back.
+
+    A quiet card comes back when the session works again or asks; one put away mid-turn comes back when the turn asks, fails or ends."""
     pane = card["pane_id"]
+    note = woke.get(pane)
+    if note and (note["born"], note["bucket"]) == (card["born"], card["bucket"]):
+        card["woke"] = note["why"]
+    elif note:
+        del woke[pane]
     if pane not in archived:
         return
-    if archived[pane] == card["born"] and card["bucket"] in QUIET:
+    born, busy = archived[pane].removesuffix(BUSY), archived[pane].endswith(BUSY)
+    if born == card["born"] and (card["bucket"] == "working" if busy else card["bucket"] in QUIET):
         card["archived"] = True
-    else:
-        del archived[pane]
-        save_archive()
+        return
+    del archived[pane]
+    save_archive()
+    why = "asked" if card["bucket"] == "blocked" else "working" if card["bucket"] == "working" else \
+        "failed" if card.get("failed") else "finished" if busy and card["bucket"] in QUIET else ""
+    if born == card["born"] and why:
+        woke[pane] = {"why": why, "born": born, "bucket": card["bucket"]}
+        card["woke"] = why
 
 
 def conversation_of(pane):
@@ -714,6 +732,10 @@ async def sweep_loop():
             await sweep()
         except Exception as exc:
             print(f"sweep failed: {exc}", flush=True)
+        try:
+            await limit_tick()
+        except Exception as exc:
+            print(f"limit check failed: {exc}", flush=True)
 
 
 def phone_watching(now):
@@ -777,7 +799,8 @@ def log_notification(payload):
     try:
         items = read_json(path, list)
         items.append({"ts": time.time(), "pane": payload.get("pane"), "status": payload.get("status"), "project": payload.get("project"),
-                      "body": payload.get("raw", ""), "destructive": payload.get("destructive", False), "failed": payload.get("failed", "")})
+                      "body": payload.get("raw", ""), "destructive": payload.get("destructive", False), "failed": payload.get("failed", ""),
+                      **{k: payload[k] for k in ("used", "resets_at") if k in payload}})
         save_file(path, json.dumps(items[-100:], ensure_ascii=False))
     except OSError:
         pass
@@ -1416,17 +1439,19 @@ async def cancel_handoff(pane: str, request: Request):
 
 @app.put("/api/sessions/{pane}/archive")
 async def set_archive(pane: str, action: Action):
-    """Put a quiet card away, or bring it back. The session itself is untouched and returns on its own when it stirs."""
+    """Put a card away, or bring it back. The session itself is untouched; the card returns on its own when the session asks, fails, ends its turn or starts a new one."""
     card = must_exist(pane)
     if action.on is None:
         raise HTTPException(400, "Say on or off")
     if pane not in sessions:
         raise HTTPException(409, "Session is not ready yet")
-    if action.on and card["bucket"] not in QUIET:
-        raise HTTPException(409, "Only a quiet session can be archived")
+    if action.on and card["bucket"] not in (*QUIET, "working"):
+        raise HTTPException(409, "A session that is waiting for you cannot be archived")
     archived.pop(pane, None)
+    woke.pop(pane, None)
+    card.pop("woke", None)
     if action.on:
-        archived[pane] = card["born"]
+        archived[pane] = card["born"] + (BUSY if card["bucket"] == "working" else "")
     card["archived"] = action.on
     save_archive()
     await broadcast({"type": "session", "session": card})
@@ -1811,9 +1836,8 @@ async def session_file(pane: str, path: str):
     return response
 
 
-@app.get("/api/limits")
-async def limits():
-    """Usage limits from the files named in config `limit_files`, normalised to {providers: [...]}."""
+def read_limits():
+    """Usage limits from the files named in config `limit_files`, normalised to a list of providers."""
     out = []
     for key, path in CONFIG.get("limit_files", {}).items():
         path = Path(path).expanduser()
@@ -1830,7 +1854,28 @@ async def limits():
             out.append(codex)
     order = {"claude": 0, "codex": 1}
     out.sort(key=lambda p: order.get(p["id"], 2))  # Claude, Codex, then the rest (agy last)
-    return {"providers": out, "now": time.time()}
+    return out
+
+
+@app.get("/api/limits")
+async def limits():
+    return {"providers": read_limits(), "now": time.time()}
+
+
+async def limit_tick(now=None):
+    """Tell the phone once when a usage window passes 80% and once at 95%. It is always listed; in quiet hours it does not buzz."""
+    if not LIMIT_ALERTS or not read_subs():
+        return
+    now = now or time.time()
+    path = STATE / "limit-alerts.json"
+    sent = read_json(path, dict)
+    alerts, kept = core.limit_alerts(await asyncio.to_thread(read_limits), sent, now)
+    if kept != sent:
+        save_file(path, json.dumps(kept, ensure_ascii=False))
+    for alert in alerts:
+        log_notification(core.build_limit_push(alert))
+        if not core.quiet_hours():
+            await push_each(lambda lang: core.build_limit_push(alert, lang))
 
 
 @app.get("/api/push/public")

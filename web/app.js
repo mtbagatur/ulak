@@ -139,7 +139,8 @@ async function savePins() {
 const pinKey = s => `${s.workspace_label}|${s.project}`;
 const isPinned = s => pins.has(pinKey(s));
 // Archive is the server's word (it drops the mark the moment the session stirs), so every phone hides the same cards.
-const canArchive = s => s.archived || (['idle', 'done'].includes(s.bucket) && !s.pending);
+const canArchive = s => s.archived || (['idle', 'done', 'working'].includes(s.bucket) && !s.pending);
+const wokeText = s => !s.archived && I18N.en['woke_' + s.woke] ? t('woke_' + s.woke) : '';
 async function setArchive(pane, on, btn) {
   btn.classList.add('loading');
   try { applySession(await api(`/api/sessions/${encodeURIComponent(pane)}/archive`, {on}, 'PUT')); }
@@ -202,7 +203,7 @@ function cardHtml(s) {
   const pinned = isPinned(s);
   return `<button class="card-open" type="button" aria-label="${esc(t('openSession', {project: s.project}))}"></button><div class="c-top"><span class="proj">${esc(s.project)}</span>${dup && s.workspace_label ? `<span class="ws">${esc(s.workspace_label)}</span>` : ''}<span class="chip ${esc(s.agent)}">${esc(TOOLNAME[s.agent] || s.agent)}</span><span class="model">${esc(s.model)}</span><button class="pin ${pinned ? 'on' : ''}" data-pin aria-label="${esc(t(pinned ? 'unpin' : 'pin'))}" aria-pressed="${pinned}">${icon('pin', 16)}</button></div>
     <div class="state"><span class="d"></span><span>${s.bucket === 'working' && stateText.startsWith(statusText('working')) ? `<span class="blink">${esc(statusText('working'))}</span>${esc(stateText.slice(statusText('working').length))}` : esc(stateText)}</span>${canArchive(s) ? `<button type="button" class="arch" data-archive aria-pressed="${!!s.archived}">${esc(t(s.archived ? 'unarchive' : 'archive'))}</button>` : ''}</div>${cardMeters(s)}
-    ${s.title ? `<div class="c-title">${esc(s.title)}</div>` : ''}${p && p.destructive ? `<div class="seals">${icon('seal', 14)}${icon('seal', 14)}<span>${esc(t('destructive'))}</span></div>` : ''}${body}${p && p.kind === 'approval' ? '<div class="c-dead" hidden></div>' : ''}
+    ${wokeText(s) ? `<div class="c-woke">${esc(wokeText(s))}</div>` : ''}${s.title ? `<div class="c-title">${esc(s.title)}</div>` : ''}${p && p.destructive ? `<div class="seals">${icon('seal', 14)}${icon('seal', 14)}<span>${esc(t('destructive'))}</span></div>` : ''}${body}${p && p.kind === 'approval' ? '<div class="c-dead" hidden></div>' : ''}
     ${inline ? `<div class="c-act"><button class="deny" data-act="deny">${esc(t('deny'))}</button><button class="seal" data-act="approve">${icon('seal', 17)}${esc(t('approve'))}</button></div>` : ''}${choices.length ? `<div class="c-act choices">${choices.map(o => `<button data-n="${+o.n}">${esc(o.label)}</button>`).join('')}</div>` : ''}${isSealed(s.pane_id, p) ? stampHtml(p) : ''}`;
 }
 // While a handoff is under way the line leads with it and its way out sits at the end, a button of its own above the card's.
@@ -1874,8 +1875,10 @@ $('#history').onclick = e => act(e.currentTarget, async () => {
 
 const handoffKind = n => { const kind = String(n.status || '').startsWith('handoff-') ? n.status.slice(8) : ''; return I18N.en['hoN' + kind] ? kind : ''; };
 const histFailed = n => n.status !== 'blocked' && FAILED.includes(n.failed) ? n.failed : '';
-function histTitle(n) { return handoffKind(n) ? t('hoTitle', {p: n.project || n.pane || ''}) : n.project ? t(n.status === 'blocked' ? 'needsYouTitle' : histFailed(n) ? histFailed(n) + 'Title' : 'doneTitle', {p: n.project}) : (n.title || ''); }
-function histBody(n) { const b = n.body || ''; if (handoffKind(n)) return t('hoN' + handoffKind(n), {n: +(handoffGrace / 60).toFixed(1), reason: b}); return n.project ? (b || t(n.status === 'blocked' ? 'askBody' : 'finishedBody')) : b; }
+const limitNear = n => n.status === 'limit-near' && Number.isFinite(n.used);
+const histClock = ts => new Date(ts * 1000).toLocaleString(LANG === 'tr' ? 'tr-TR' : 'en-GB', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+function histTitle(n) { return limitNear(n) ? `${n.project || ''} · ${t('used', {n: n.used})}` : handoffKind(n) ? t('hoTitle', {p: n.project || n.pane || ''}) : n.project ? t(n.status === 'blocked' ? 'needsYouTitle' : histFailed(n) ? histFailed(n) + 'Title' : 'doneTitle', {p: n.project}) : (n.title || ''); }
+function histBody(n) { const b = n.body || ''; if (limitNear(n)) return Number.isFinite(n.resets_at) ? t('resets', {t: histClock(n.resets_at)}) : ''; if (handoffKind(n)) return t('hoN' + handoffKind(n), {n: +(handoffGrace / 60).toFixed(1), reason: b}); return n.project ? (b || t(n.status === 'blocked' ? 'askBody' : 'finishedBody')) : b; }
 
 // ---------- language ----------
 function refreshLang() {

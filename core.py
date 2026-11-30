@@ -549,6 +549,55 @@ def build_handoff_push(session, kind, reason="", minutes=10, lang="en"):
             "tag": f"ulak-handoff-{pane}", "url": f"/?pane={pane}", "project": project, "raw": raw, "destructive": False}
 
 
+LIMIT_MARKS = (95, 80)   # percent used at which the phone is told, highest first
+LIMIT_STALE = 1800       # a reading older than this is not news (the limits strip dims it at the same age)
+LIMIT_TEXT = {"en": {"title": "{p} · {w} {n}%", "resets": "Resets {t}"}, "tr": {"title": "{p} · {w} %{n}", "resets": "Sıfırlanma: {t}"}}
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def limit_alerts(providers, sent, now):
+    """Which usage windows have just crossed a mark -> (alerts, what has been told so far).
+
+    A window is told once per mark: at 80 and again at 95. `sent` is `{"<provider>|<window>": {"resets_at", "mark"}}`; a record whose
+    window has reset is dropped, so the next window starts clean. A stale reading, or a window with no reset time ahead, tells nothing."""
+    kept = {k: v for k, v in (sent or {}).items() if isinstance(v, dict) and _number(v.get("resets_at")) and v["resets_at"] > now}
+    alerts = []
+    for provider in providers or []:
+        updated = provider.get("updated")
+        if not _number(updated) or now - updated > LIMIT_STALE:
+            continue
+        for item in provider.get("items") or []:
+            resets, used = item.get("resets_at"), item.get("used")
+            if not _number(resets) or resets <= now or not _number(used):
+                continue
+            key = f"{provider.get('id')}|{item.get('label')}"
+            before = kept.get(key)
+            if before and abs(before["resets_at"] - resets) >= LIMIT_STALE:
+                before = kept.pop(key) and None  # another window under the same name
+            mark = next((m for m in LIMIT_MARKS if used >= m), 0)
+            if mark > (before["mark"] if before else 0):
+                kept[key] = {"resets_at": resets, "mark": mark}
+                alerts.append({"id": str(provider.get("id") or ""), "provider": str(provider.get("label") or provider.get("id") or ""),
+                               "window": str(item.get("label") or ""), "used": used, "resets_at": resets, "mark": mark})
+    return alerts, kept
+
+
+def build_limit_push(alert, lang="en", now=None):
+    """What the phone is told when a usage window nears its end. It belongs to no session, so a tap opens the list."""
+    text = LIMIT_TEXT.get(lang, LIMIT_TEXT["en"])
+    now = now or datetime.now().astimezone()
+    at = datetime.fromtimestamp(alert["resets_at"], now.tzinfo)
+    when = at.strftime("%H:%M" if at.date() == now.date() else "%d.%m %H:%M")
+    name = lock_screen(alert["provider"], 24)
+    window = lock_screen(alert["window"], 40)
+    return {"pane": "", "status": "limit-near", "title": text["title"].format(p=name, w=window, n=alert["used"]), "body": text["resets"].format(t=when),
+            "tag": f"ulak-limit-{alert['id']}-{alert['window']}", "url": "/", "project": f"{name} · {window}", "raw": "", "destructive": False,
+            "used": alert["used"], "resets_at": alert["resets_at"]}
+
+
 def push_topic(tag):
     """A push service replaces an undelivered message with a newer one of the same topic. Apple refuses some lengths, so every topic is a 24 character digest."""
     return hashlib.sha256(str(tag).encode()).hexdigest()[:24]

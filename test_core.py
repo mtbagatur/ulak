@@ -3748,7 +3748,49 @@ def test_an_archived_card_comes_back_for_good_once_its_session_stirs(monkeypatch
     assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).status_code == 200
     api.raw_agents["w9:p1"]["agent_status"] = status
     _card()
-    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).status_code == 409  # nothing quiet to put away
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).status_code == (200 if status == "working" else 409)  # a waiting or unreadable session stays in view
+
+
+@pytest.mark.parametrize("then,failed,why", [("blocked", "", "asked"), ("done", "", "finished"), ("idle", "", "finished"), ("done", "limit", "failed"), ("unknown", "", None)])
+def test_a_card_put_away_mid_turn_comes_back_when_the_turn_asks_fails_or_ends_and_says_why(monkeypatch, tmp_path, then, failed, why):
+    _, c, h = _switch(monkeypatch, tmp_path)
+    monkeypatch.setattr(api, "archived", {})
+    monkeypatch.setattr(api, "woke", {})
+    api.raw_agents["w9:p1"]["agent_status"] = "working"
+    _card()
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).json()["archived"] is True
+    assert _card()["archived"] is True and "woke" not in _card()  # a long turn stays out of sight while it runs
+    api.archived.clear()
+    api.load_archive()
+    assert _card()["archived"] is True  # and a restart does not bring it back
+    api.raw_agents["w9:p1"]["agent_status"] = then
+    real = api.mark_archived
+
+    def ended_like_this(card):  # the transcript is what says a turn failed
+        card["failed"] = failed
+        real(card)
+    monkeypatch.setattr(api, "mark_archived", ended_like_this)
+    card = _card()
+    assert card["archived"] is False and api.archived == {} and card.get("woke") == why
+    assert _card().get("woke") == why  # it keeps saying so while nothing else happens
+    if why:
+        api.raw_agents["w9:p1"]["agent_status"] = "working"
+        assert "woke" not in _card() and api.woke == {}  # the next thing the session does is news of its own
+        api.raw_agents["w9:p1"]["agent_status"] = then
+        assert "woke" not in _card()
+
+
+def test_a_quiet_card_that_comes_back_says_the_session_stirred_and_putting_it_away_again_clears_that(monkeypatch, tmp_path):
+    _, c, h = _switch(monkeypatch, tmp_path)
+    monkeypatch.setattr(api, "archived", {})
+    monkeypatch.setattr(api, "woke", {})
+    c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True})
+    api.raw_agents["w9:p1"]["agent_status"] = "working"
+    assert _card()["woke"] == "working"
+    r = c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True})
+    assert r.json()["archived"] is True and "woke" not in r.json() and api.woke == {}
+    api.raw_agents["w9:p1"]["terminal_id"] = "term_2"
+    assert "woke" not in _card() and _card()["archived"] is False  # the pane's next tenant has no past
 
 
 def test_an_archive_mark_does_not_pass_to_the_next_terminal_in_the_same_pane(monkeypatch, tmp_path):
@@ -3889,3 +3931,88 @@ def test_the_history_keeps_how_the_turn_ended(monkeypatch, tmp_path):
     api.log_notification(api.build_push(card))
     api.log_notification({"pane": "w1:p1", "status": "done"})
     assert [i["failed"] for i in json.loads((tmp_path / "notifications.json").read_text())] == ["limit", ""]
+
+
+# --- the phone hears when a usage window is nearly used up ---
+
+def _lim(used, resets=T0 + 3600, updated=T0, label="5h", pid="claude"):
+    return [{"id": pid, "label": "Claude", "updated": updated, "items": [{"label": label, "used": used, "resets_at": resets}]}]
+
+
+def test_a_usage_window_is_told_once_at_80_and_once_at_95():
+    alerts, sent = core.limit_alerts(_lim(79), {}, T0)
+    assert alerts == [] and sent == {}
+    alerts, sent = core.limit_alerts(_lim(83), sent, T0)
+    assert [(a["provider"], a["window"], a["used"], a["mark"]) for a in alerts] == [("Claude", "5h", 83, 80)]
+    assert core.limit_alerts(_lim(90), sent, T0 + 60) == ([], sent)  # same mark, same window: said already
+    alerts, sent = core.limit_alerts(_lim(96, resets=T0 + 3650), sent, T0 + 120)  # the reset time wobbles by a few seconds between readings
+    assert [a["mark"] for a in alerts] == [95]
+    assert core.limit_alerts(_lim(99), sent, T0 + 180)[0] == []
+    alerts, _ = core.limit_alerts(_lim(97), {}, T0)  # straight past both marks: one message, not two
+    assert [a["mark"] for a in alerts] == [95]
+
+
+def test_a_new_usage_window_starts_clean():
+    _, sent = core.limit_alerts(_lim(96), {}, T0)
+    later = T0 + 4000  # the old window has reset
+    alerts, sent = core.limit_alerts(_lim(10, resets=later + 18000, updated=later), sent, later)
+    assert alerts == [] and sent == {}
+    alerts, _ = core.limit_alerts(_lim(81, resets=later + 18000, updated=later), sent, later)
+    assert [a["mark"] for a in alerts] == [80]
+    # The file still names the old window's end although a new one runs under the same name.
+    _, sent = core.limit_alerts(_lim(96, resets=T0 + 3600), {}, T0)
+    alerts, sent = core.limit_alerts(_lim(82, resets=T0 + 3600 + 18000, updated=T0 + 100), sent, T0 + 100)
+    assert [a["mark"] for a in alerts] == [80] and sent["claude|5h"]["mark"] == 80
+
+
+@pytest.mark.parametrize("providers", [_lim(96, updated=T0 - 1801), _lim(96, updated=None), _lim(96, resets=None), _lim(96, resets=T0 - 1), _lim(96, resets="soon"),
+                                       _lim(None), [{"id": "claude", "items": None}], None])
+def test_a_stale_or_finished_usage_window_tells_nothing(providers):
+    assert core.limit_alerts(providers, {"junk": 3, "old|5h": {"resets_at": T0 - 5, "mark": 95}}, T0) == ([], {})
+
+
+def test_the_limit_push_names_the_window_and_when_it_resets():
+    now = datetime(2026, 11, 30, 10, 0).astimezone()
+    alert = {"id": "claude", "provider": "Claude", "window": "5h", "used": 83, "resets_at": now.timestamp() + 4.5 * 3600, "mark": 80}
+    en, tr = core.build_limit_push(alert, now=now), core.build_limit_push(alert, "tr", now)
+    assert (en["title"], en["body"]) == ("Claude · 5h 83%", "Resets 14:30") and (tr["title"], tr["body"]) == ("Claude · 5h %83", "Sıfırlanma: 14:30")
+    assert en["pane"] == "" and en["status"] == "limit-near" and en["tag"] == "ulak-limit-claude-5h" and en["url"] == "/"
+    week = core.build_limit_push({**alert, "window": "Fable · 7d", "resets_at": now.timestamp() + 3 * 86400}, now=now)
+    assert week["body"] == "Resets 03.12 10:00" and week["project"] == "Claude · Fable · 7d"
+
+
+def _limit_server(monkeypatch, tmp_path, used, on=True, quiet=False):
+    f = tmp_path / "limit.json"
+    f.write_text(json.dumps({"h5": {"used_percentage": used, "resets_at": time.time() + 3600}, "ts": time.time()}))
+    monkeypatch.setattr(api, "STATE", tmp_path)
+    monkeypatch.setattr(api, "CONFIG", {"limit_files": {"claude": str(f)}})
+    monkeypatch.setattr(api, "LIMIT_ALERTS", on)
+    monkeypatch.setattr(api, "codex_limits", lambda: None)
+    monkeypatch.setattr(api, "read_subs", lambda: [{"endpoint": "https://push.example/x", "lang": "tr"}])
+    monkeypatch.setattr(core, "quiet_hours", lambda now=None: quiet)
+    pushed = []
+
+    async def push_each(build):
+        pushed.append(build("tr"))
+        return True
+    monkeypatch.setattr(api, "push_each", push_each)
+    return pushed
+
+
+def test_the_server_tells_a_nearly_used_window_once_and_lists_it(monkeypatch, tmp_path):
+    pushed = _limit_server(monkeypatch, tmp_path, 84)
+    asyncio.run(api.limit_tick())
+    asyncio.run(api.limit_tick())
+    assert [p["title"] for p in pushed] == ["Claude · 5h %84"]
+    listed = json.loads((tmp_path / "notifications.json").read_text())
+    assert [(n["status"], n["project"], n["used"], n["pane"]) for n in listed] == [("limit-near", "Claude · 5h", 84, "")] and listed[0]["resets_at"] > time.time()
+    assert json.loads((tmp_path / "limit-alerts.json").read_text())["claude|5h"]["mark"] == 80
+
+
+def test_limit_news_is_off_unless_asked_for_and_only_listed_in_quiet_hours(monkeypatch, tmp_path):
+    pushed = _limit_server(monkeypatch, tmp_path, 84, on=False)
+    asyncio.run(api.limit_tick())
+    assert pushed == [] and not (tmp_path / "notifications.json").exists()
+    pushed = _limit_server(monkeypatch, tmp_path, 84, quiet=True)
+    asyncio.run(api.limit_tick())
+    assert pushed == [] and len(json.loads((tmp_path / "notifications.json").read_text())) == 1

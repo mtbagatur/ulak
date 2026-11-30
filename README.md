@@ -62,7 +62,7 @@ Read from each project's README on 27 November 2026, not from their code: "not d
 - **Pick Ovis** when your phone cannot join a tailnet, or you want one app across desktop, phone and browser.
 - **Pick [T3 Code](https://github.com/pingdotgg/t3code)** when you want a whole agent client of its own rather than a companion to Herdr: desktop and native phone apps, and richer usage and cost views than Ulak has. Its docs say background notifications on the phone need a T3 account, and that a new thread starts in "Full access".
 - **Pick Claude Code's own Remote Control** when Claude Code is the only agent you run and you are content for the session to travel through Anthropic's servers and your Claude account. Nothing Ulak does for Claude alone is a reason to choose it over that.
-- **Pick Ulak** when you want the phone to be able to answer and little else, every yes tied to the question you read, and code short enough to read before you trust it: about 6,250 lines of Python, JavaScript and CSS and four runtime dependencies.
+- **Pick Ulak** when you want the phone to be able to answer and little else, every yes tied to the question you read, and code short enough to read before you trust it: about 6,550 lines of Python, JavaScript and CSS and four runtime dependencies.
 
 What Ulak does not do: no terminal, one computer, one person, Herdr only. Conversations are fullest for Claude Code, where the transcript is read directly; other agents are read from the screen.
 
@@ -79,7 +79,7 @@ What Ulak does not do: no terminal, one computer, one person, Herdr only. Conver
   <sub>Demo data, retaken with <code>python tools/shots.py</code>. <a href="docs/screenshots/tr">Turkish screenshots</a>.</sub>
 </p>
 
-- **See what needs you.** Sessions are grouped as Needs you, Working, Just finished (for five minutes) and Idle. Pins live on the server, so every device shows the same list. A quiet session can be archived: its card goes to a folded shelf at the bottom and comes back by itself the moment the session works again or needs you. The session is not closed. A Claude Code turn that ended on a usage limit or an API error is not called done: its card and its notification say *Hit the limit* or *Stopped on an error*, read from the transcript. Each state has a mark of its own shape as well as its own colour.
+- **See what needs you.** Sessions are grouped as Needs you, Working, Just finished (for five minutes) and Idle. Pins live on the server, so every device shows the same list. A session that is not waiting for you can be archived: its card goes to a folded shelf at the bottom. A quiet one comes back by itself the moment the session works again or needs you; one put away in the middle of a long turn comes back when the turn asks for you, fails or ends. The card says why it is back. The session is not closed. A Claude Code turn that ended on a usage limit or an API error is not called done: its card and its notification say *Hit the limit* or *Stopped on an error*, read from the transcript. Each state has a mark of its own shape as well as its own colour.
 - **Read it like a chat.** Claude Code transcripts become messages with their headings, lists and tables, and code blocks you can copy with one tap. Subagents show as cards that say what they were asked and whether they are done.
 - **Work that went well folds away.** In a Claude Code conversation a turn's reads, edits and commands collapse into one line you can open, edits with their diff. Other agents keep no record Ulak can read this way, so theirs is shown as the text on their screen. A command that failed and a request you refused never fold; they stay in sight.
 - **Know how much room is left.** The header of a Claude conversation shows the context in use and how long the prompt cache still lives, both read from the transcript, how many subagents are still out, and a ring for the tightest usage limit. The same line is on the session's card on the home screen; a cache past its lifetime is called cold. Context and cache are Claude only; the Claude limit needs `limit_files`, Codex limits need no setup.
@@ -158,6 +158,7 @@ Optional, in `.secrets/config.json` (untracked):
   "allowed_hosts": [],
   "min_work_seconds": 120,
   "approval_timeout_minutes": 0,
+  "limit_alerts": false,
   "auto_handoff": {"default": false, "min_tokens": 80000, "grace_seconds": 600}
 }
 ```
@@ -169,6 +170,7 @@ Optional, in `.secrets/config.json` (untracked):
 - `allowed_hosts`: extra host names Ulak answers to. `localhost`, `127.0.0.1`, names without a dot and `*.ts.net` already work; any other name gets 403.
 - `min_work_seconds`: a "finished" push is skipped when the turn took less than this (default 120).
 - `approval_timeout_minutes`: off by default (`0`), so an approval waits for you however long that takes. Set it and Ulak denies an approval nobody answered in that many minutes. It can only deny, only the exact prompt it has been timing, and each one is written to the decision log as a timeout. The clock restarts when Ulak restarts.
+- `limit_alerts`: off by default. Set it to `true` and the phone is told when a usage window from `limit_files` (or Codex's own records) passes 80% and again at 95%, once per window, with the time it resets. A reading older than 30 minutes tells nothing. Between 22:00 and 07:30 it is only written to the notification history.
 - `auto_handoff.default`: `true` starts every Claude session with automatic handoff on; each can still be switched off on its meter sheet (default `false`).
 - `auto_handoff.min_tokens`: a conversation smaller than this is never asked for a note, because reading it cold costs less than cutting it (default 80000).
 - `auto_handoff.grace_seconds`: how long Ulak waits after the note is written before it clears the conversation (default 600, between 60 and 3600).
@@ -191,7 +193,7 @@ State (`.state/`: pins, archived cards, notification history, the decision log, 
 - `GET /api/sessions/{pane}/chat`: cleaned screen split into blocks (Claude JSONL when available; `?from=` keeps older messages in view), with `meters` (context and cache, when the transcript has them) and the server's clock as `now`. `GET .../history?before=` loads older ones, and `GET .../conversations` lists the earlier Claude conversations of the session's own folder (read-only; the phone names an id, never a path).
 - `GET /api/sessions/{pane}/search?q=`: where a word or phrase (2 to 80 characters) was said by you or the agent in the open conversation and the folder's earlier ones, newest first, at most 50. Tool output and subagent lines are not searched; records are read a piece at a time within a budget of about two seconds, checked between pieces (`partial` says older lines were not reached), and a new search stops the one before.
 - Read-only views: `GET /api/sessions/{pane}/screen` (the pane as text), `.../changes` (`git status` and a size-capped diff of the session's own folder; the phone sends no path), `.../commands` (names and one-line descriptions of the slash commands on the machine).
-- `PUT /api/sessions/{pane}/archive` with `{"on": true|false}`: put a quiet card away or bring it back (409 while the session is working or waiting).
+- `PUT /api/sessions/{pane}/archive` with `{"on": true|false}`: put a card away or bring it back (409 while the session is waiting for you).
 - `POST /api/sessions/{pane}/prompt`: send text (409 for a pane with no agent in it, as for `.../keys` and `/api/quick`). `POST /api/sessions/{pane}/upload`: raw file body (image, PDF or text), returns its server path. `GET /api/sessions/{pane}/file`: open a supported document inside that workspace. `POST /api/quick`: quick send to a configured pane (see Configuration). `GET/PUT /api/pins`: server-side pins, shared across devices.
 - `POST /api/sessions/{pane}/approve`: approve/always/deny, bound to the screen fingerprint (409 if it changed; destructive = two steps).
 - `POST /api/sessions/{pane}/choose`: pick a menu option (single/multi, trust dialog). `POST .../keys`: raw keys (Enter/approve keys refused on destructive prompts).

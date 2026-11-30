@@ -245,7 +245,7 @@ class Handler(SimpleHTTPRequestHandler):
             pane = unquote(self.path.split("/")[3])
             self.api.archive_calls.append((pane, body))
             if self.api.archive_fail:
-                self.json({"detail": "Only a quiet session can be archived"}, 409)
+                self.json({"detail": "A session that is waiting for you cannot be archived"}, 409)
                 return
             self.api.cards = [{**c, "archived": body["on"]} if c["pane_id"] == pane else c for c in self.api.cards]
             self.json(next(c for c in self.api.cards if c["pane_id"] == pane))
@@ -3580,8 +3580,8 @@ def test_a_quiet_card_is_put_away_and_brought_back(api_fixture, lang, put_away, 
     chrome.js(f"localStorage.setItem('lang', '{lang}'); localStorage.setItem('idleOpen', '1')")
     chrome.cdp("Page.reload")
     chrome.wait("document.querySelectorAll('.card').length === 4")
-    # Only a card that asks nothing and runs nothing can be put away.
-    assert chrome.js("[...document.querySelectorAll('.card')].filter(c => c.querySelector('[data-archive]')).map(c => c.querySelector('.proj').textContent).sort()") == ["done", "idle"]
+    # Only a card that asks nothing can be put away.
+    assert chrome.js("[...document.querySelectorAll('.card')].filter(c => c.querySelector('[data-archive]')).map(c => c.querySelector('.proj').textContent).sort()") == ["done", "idle", "working"]
     button = ARCH.format("idle")
     assert chrome.js(f"[{button}.textContent, {button}.getAttribute('aria-pressed')]") == [put_away, "false"]
     assert chrome.js(f"(() => {{ const b = {button}, r = b.getBoundingClientRect(), hit = getComputedStyle(b, '::before'); return r.height + 2 * Math.abs(parseFloat(hit.top)) >= 44 && r.width + Math.abs(parseFloat(hit.left)) + Math.abs(parseFloat(hit.right)) >= 44 && r.right <= b.closest('.card').getBoundingClientRect().right && document.documentElement.scrollWidth <= document.documentElement.clientWidth; }})()")
@@ -3610,6 +3610,41 @@ def test_an_archived_card_returns_by_itself_when_the_session_needs_you(api_fixtu
     api.publish_prompt(APPROVAL)  # the server drops the mark the moment the session stirs
     chrome.wait("!!document.querySelector('.g-blocked .card')")
     assert chrome.js("!document.querySelector('.g-archived') && !document.querySelector('[data-archive]')")
+
+
+@pytest.mark.parametrize("lang,words", [("en", {"asked": "Back from the archive: it needs you", "failed": "Back from the archive: the turn failed", "finished": "Back from the archive: the turn ended", "working": "Back from the archive: it is working again"}),
+                                        ("tr", {"asked": "Arşivden döndü: seni bekliyor", "failed": "Arşivden döndü: tur hata ile bitti", "finished": "Arşivden döndü: tur bitti", "working": "Arşivden döndü: yeniden çalışıyor"})])
+def test_a_card_that_came_back_from_the_archive_says_why(api_fixture, lang, words):
+    chrome, api, url = api_fixture
+    states = {"asked": "blocked", "failed": "done", "finished": "done", "working": "working"}
+    api.cards = [{**card(states[why]), "pane_id": f"fake:{why}", "project": why, "woke": why} for why in words]
+    api.cards += [{**card("done"), "pane_id": "fake:odd", "project": "odd", "woke": "<img src=x onerror=window.pwned=1>"}, {**card("idle"), "pane_id": "fake:away", "project": "away", "woke": "finished", "archived": True}]
+    chrome.resize(320, 640)
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js(f"localStorage.setItem('lang', '{lang}'); localStorage.setItem('archOpen', '1')")
+    chrome.cdp("Page.reload")
+    chrome.wait("document.querySelectorAll('.card').length === 6")
+    said = chrome.js("Object.fromEntries([...document.querySelectorAll('.card')].map(c => [c.querySelector('.proj').textContent, c.querySelector('.c-woke')?.textContent ?? null]))")
+    assert said == {**words, "odd": None, "away": None} and chrome.js("window.pwned") is None
+    assert chrome.js("[...document.querySelectorAll('.c-woke')].every(e => e.scrollWidth <= e.clientWidth + 0.5 && e.getBoundingClientRect().right <= e.closest('.card').getBoundingClientRect().right) && document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+
+def test_the_history_lists_a_nearly_used_limit_in_the_phones_language(api_fixture):
+    chrome, api, url = api_fixture
+    resets = time.time() + 3600
+    api.notifications = [{"ts": time.time(), "pane": "", "status": "limit-near", "project": "Claude · 5h", "body": "", "destructive": False, "failed": "", "used": 83, "resets_at": resets},
+                         {"ts": time.time(), "pane": "", "status": "limit-near", "project": "<img src=x onerror=window.pwned=1>", "body": "", "destructive": False, "failed": "", "used": "83"}]
+    rows = "[...document.querySelectorAll('#sheet [data-panel=notifications] .card')].map(e => [e.querySelector('b').textContent, e.querySelector('div').textContent])"
+    chrome.cdp("Page.navigate", url=url)
+    chrome.js("localStorage.setItem('lang', 'en')")
+    open_history(chrome, url)
+    first, second = chrome.js(rows)
+    assert first[0] == "Claude · 5h · 83% used" and re.fullmatch(r"resets \d\d[./]\d\d,? \d\d:\d\d", first[1]), first
+    assert chrome.js("window.pwned") is None and "83" not in second[0]  # a row that is not a number is not dressed up as one
+    chrome.js("localStorage.setItem('lang', 'tr')")
+    open_history(chrome, url)
+    first = chrome.js(rows)[0]
+    assert first[0] == "Claude · 5h · %83 kullanıldı" and re.fullmatch(r"sıfırlanır \d\d[./]\d\d,? \d\d:\d\d", first[1]), first
 
 
 def test_a_refused_archive_leaves_the_card_where_it_was_and_says_so(api_fixture):
