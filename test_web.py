@@ -1346,10 +1346,10 @@ def test_daylight_is_warm_paper_without_pink_and_the_site_wears_the_same_colours
 
 
 def test_home_screen_app_on_iphone_draws_its_own_ground_under_the_clock(api_fixture):
-    # The bar iOS draws above a home-screen app does not follow the theme the app's own button picks (measured 26.11.2026:
-    # a light page under a dark bar). So the page goes under the clock itself, and nothing above the glow fakes a bar.
+    # On iOS 26 the bar above a home-screen app did not follow the theme the app's own button picks (measured 26.11.2026),
+    # so the page asked for black-translucent. iOS 27 blurs the top under that tag; without it the band follows the page there
+    # (measured on the 27.2 simulator, 30.11.2026), so the tag is gone. The ground stays flat up to the top either way.
     chrome, api, url = api_fixture
-    assert 'name="apple-mobile-web-app-status-bar-style" content="black-translucent"' in (WEB / "index.html").read_text()
     open_first(chrome, url)
     layers = "getComputedStyle(document.querySelector('#home')).backgroundImage.split('gradient(').length - 1"
     assert chrome.js(layers) == 0  # flat ground in a browser tab
@@ -4075,20 +4075,17 @@ def test_problems_only_shows_what_failed_or_was_refused_and_says_so_when_there_i
     assert chrome.js("document.documentElement.scrollWidth") <= 320
 
 
-def test_the_tries_for_the_top_blur_change_one_thing_each_and_step_from_the_tag(api_fixture):
+def test_an_opaque_fixed_strip_lies_on_the_top_edge_and_the_page_asks_for_no_translucent_status_bar(api_fixture):
+    # iOS 27 blurs the top of a home-screen app unless both hold (measured on the 27.2 simulator, 30.11.2026).
     chrome, api, url = api_fixture
+    assert "apple-mobile-web-app-status-bar-style" not in (WEB / "index.html").read_text()
     open_first(chrome, url)
-    look = "[document.documentElement.className.split(' ').filter(c => c.startsWith('try-')).join(), !!document.querySelector('#tryStrip'), getComputedStyle(document.querySelector('#app')).position, document.querySelector('#tryTag') ? document.querySelector('#tryTag').textContent : null, !!document.querySelector('meta[name=\"apple-mobile-web-app-status-bar-style\"]')]"
-    assert chrome.js(look) == ["", False, "absolute", None, True]  # untouched unless a try is asked for
-    open_first(chrome, url + "?try=b")
-    assert chrome.js(look) == ["try-b", True, "absolute", "try b", True]
-    strip = chrome.js("(() => { const s = document.querySelector('#tryStrip'), r = s.getBoundingClientRect(), c = getComputedStyle(s); return [c.position, r.top, r.width === innerWidth, r.height > 10, c.backgroundColor === getComputedStyle(document.body).backgroundColor, c.pointerEvents]; })()")
-    assert strip == ["fixed", 0, True, True, True, "none"]
-    for name, seen in (("f", ["try-f", False, "fixed", "try f", True]), ("a", ["try-a", False, "absolute", "try a", True]), ("", ["", False, "absolute", None, True])):
-        chrome.click("#tryTag")  # the next try survives the reload, and only that
-        chrome.wait(f"sessionStorage.getItem('ulak.try') === {json.dumps(name)} && document.readyState === 'complete' && (document.querySelector('#tryTag') ? document.querySelector('#tryTag').textContent : '') === {json.dumps('try ' + name if name else '')}")
-        assert chrome.js(look) == seen
-    open_first(chrome, url + "?try=c")  # the second install: the page without the status-bar tag
-    assert chrome.js(look) == ["", False, "absolute", None, False]
-    open_first(chrome, url + "?debug=1")  # the strip brings the tag, so a home-screen app reaches the tries with six taps
-    assert chrome.js(look)[3] == "try -"
+    strip = "(() => { const s = document.querySelector('#topEdge'), r = s.getBoundingClientRect(), c = getComputedStyle(s); return [c.position, r.top, r.left, r.width === innerWidth, r.height, c.backgroundColor === getComputedStyle(document.body).backgroundColor, c.pointerEvents, c.backdropFilter || 'none', s.parentElement === document.body]; })()"
+    assert chrome.js(strip) == ["fixed", 0, 0, True, 0, True, "none", "none", True]  # no inset in a browser tab, so no height there
+    chrome.js("document.querySelector('#topEdge').style.height = '47px'")  # as under an iPhone's clock
+    assert chrome.js("(() => { const s = document.querySelector('#topEdge'), e = document.elementFromPoint(innerWidth / 2, 20); return [s.getBoundingClientRect().height, e === s]; })()") == [47, False]  # taps pass through it
+    veil = "getComputedStyle(document.querySelector('#topEdge'), '::after').content"
+    assert chrome.js(veil) == "none"
+    chrome.js("document.querySelector('#sheetBack').hidden = false")
+    assert chrome.js(veil) == '""'  # a sheet dims the page; the strip above it dims too
+    assert chrome.js("getComputedStyle(document.querySelector('#topEdge'), '::after').backgroundColor === getComputedStyle(document.querySelector('.sheet-back')).backgroundColor") is True
