@@ -2118,6 +2118,16 @@ def _tools(path, *lines):
     return {m["id"]: m for m in claude_chat(_log(path, *lines))[0] if m["role"] == "tool"}
 
 
+def test_a_call_answered_by_a_very_long_line_just_past_the_page_is_still_answered(tmp_path):
+    # An older page looks 1 MB past its end for the answers to its last calls; one answer can be longer than that.
+    log = _log(tmp_path / "a.jsonl", _use("a"))
+    end = log.stat().st_size
+    with log.open("a") as f:
+        f.write(json.dumps(_res("a", "x" * 1_500_000)) + "\n" + json.dumps(_use("later")) + "\n")
+    [call] = [m for m in claude_page(log, end=end)[0] if m["role"] == "tool"]
+    assert call["id"] == "a" and call["state"] == "ok"
+
+
 def test_tool_calls_carry_a_state(tmp_path):
     t = _tools(tmp_path / "a.jsonl",
                _use("run"), _use("ok"), _res("ok"), _use("bad"), _res("bad", "boom", error=True),
@@ -2157,6 +2167,17 @@ def test_edit_carries_a_capped_diff(tmp_path):
     for old, new in ((None, "a"), ("a", 3), ("a\n" * 2001, "b")):
         m = edit(old, new)
         assert not {"diff", "added", "removed"} & set(m), (str(old)[:10], new)
+
+
+def test_an_edit_read_again_is_not_compared_again(monkeypatch, tmp_path):
+    # The open conversation is read every few seconds; an awkward pair of texts would be compared line by line each time.
+    import chat
+    calls = []
+    real = chat.difflib.unified_diff
+    monkeypatch.setattr(chat.difflib, "unified_diff", lambda *a, **k: calls.append(1) or real(*a, **k))
+    log = _log(tmp_path / "a.jsonl", _use("e", "Edit", {"file_path": "/p/a", "old_string": "one\nseen once only", "new_string": "two\nseen once only"}))
+    first, second = claude_chat(log)[0], claude_chat(log)[0]
+    assert len(calls) == 1 and first == second and first[0]["diff"] is not second[0]["diff"] and first[0]["added"] == 1
 
 
 def test_write_reports_only_its_line_count(tmp_path):
@@ -2280,6 +2301,20 @@ def test_chat_carries_meters_only_for_a_transcript(monkeypatch, tmp_path):
     api.sessions["w9:p1"]["agent"] = "codex"
     r = c.get("/api/sessions/w9:p1/chat", headers=h).json()
     assert r["source"] == "screen" and r["meters"] == {}
+
+
+def test_a_call_left_unanswered_stops_spinning_once_the_agent_is_idle(monkeypatch, tmp_path):
+    # A session that was killed mid-call never writes the answer; the pane says the agent stopped, so the call cannot still be running.
+    c, h, now = _history(monkeypatch, tmp_path)
+    with now.open("a") as f:
+        f.write(json.dumps(_use("cut")) + "\n" + json.dumps(_use("sub", "Agent", {"subagent_type": "Explore", "run_in_background": True})) + "\n")
+    states = lambda: {m["id"]: m["state"] for m in c.get("/api/sessions/w9:p1/chat", headers=h).json()["messages"] if m["role"] == "tool"}
+    states()  # the first look moves the card to the new conversation and reads its status afresh
+    api.sessions["w9:p1"]["status"] = "working"
+    assert states() == {"cut": "running", "sub": "running"}
+    for status in ("idle", "done"):
+        api.sessions["w9:p1"]["status"] = status
+        assert states() == {"cut": "unknown", "sub": "running"}, status  # a background agent outlives the turn that started it
 
 
 # --- Yayın 1b: push plumbing ---

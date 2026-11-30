@@ -1466,6 +1466,29 @@ def test_a_command_too_long_for_its_card_fades_out_instead_of_being_sliced(api_f
     assert chrome.js("getComputedStyle(document.querySelector('.c-cmd')).maskImage") == "none"
 
 
+def test_a_command_is_dimmed_only_where_the_card_really_cuts_it(api_fixture):
+    # The fade says "there is more below". On a command that fits it lies, and on the two-seal sheet it hid what was about to run.
+    chrome, api, url = api_fixture
+    mask = "getComputedStyle(document.querySelector({})).maskImage"
+    api.publish_prompt({**DESTRUCTIVE, "details": "\n".join(f"rm -rf build/{n}" for n in range(3))})
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelector('.card .c-cmd') !== null")
+    assert chrome.js(mask.format("'.card .c-cmd'")) == "none"
+    api.publish_prompt({**DESTRUCTIVE, "fingerprint": "long", "details": "\n".join(f"rm -rf build/{n}" for n in range(12))})
+    chrome.wait("document.querySelector('.card .c-cmd').textContent.includes('build/11')")
+    chrome.wait(mask.format("'.card .c-cmd'") + ".startsWith('linear-gradient')")
+    open_first(chrome, url)  # loaded afresh: a question that appears under the finger must be read before it can be answered
+    chrome.wait(f"document.querySelector({json.dumps(APPROVE)}) !== null")
+    chrome.js(f"document.querySelector({json.dumps(APPROVE)}).focus()")
+    chrome.key("Enter", "Enter", 13)
+    chrome.wait("!document.querySelector('#sheet').hidden")
+    assert chrome.js(mask.format("'#sheet pre'")) == "none"
+    chrome.js("document.querySelector('#sheet [data-x]').click()")
+    chrome.js("document.querySelector('#back').click()")
+    chrome.wait("!document.querySelector('#home').hidden")
+    chrome.wait(mask.format("'.card .c-cmd'") + ".startsWith('linear-gradient')")  # measured again once the list is on screen
+
+
 def test_a_quiet_screen_is_not_redrawn(api_fixture):
     # The clock ticks every 1.5 s; with nothing new to show, nothing on screen may be written again (it costs battery and drops selections).
     chrome, _api, url = api_fixture
@@ -2381,6 +2404,26 @@ def test_pictures_named_in_a_message_show_under_it(api_fixture):
     chrome.wait(LOADED)
     assert chrome.js("[...document.querySelectorAll('#messages .shot img')].every(e => e.loading === 'lazy' && e.getBoundingClientRect().height === 160 && getComputedStyle(e).objectFit === 'contain')")
     assert chrome.js("document.querySelector('#messages .shot').getAttribute('aria-label')") == "Open picture full.png"
+
+
+def test_a_message_rewritten_to_the_same_length_and_ending_is_drawn_again(api_fixture):
+    chrome, api, url = api_fixture
+    tail = " and that is the whole of it."
+    api.messages = [{"role": "assistant", "text": "The build passed" + tail, "ts": "a"}]
+    open_first(chrome, url)
+    chrome.wait("document.querySelector('#messages .msg')?.textContent.startsWith('The build passed')")
+    api.messages = [{"role": "assistant", "text": "The build failed" + tail, "ts": "a"}]
+    wait_for(lambda: chrome.js("document.querySelector('#messages .msg').textContent.startsWith('The build failed')"), "the changed words reach the screen", timeout=4)
+
+
+def test_pictures_follow_the_same_fence_rule_as_the_text_above_them(api_fixture):
+    # What the message shows as plain text must not be skipped as code when pictures are looked for, and the other way round.
+    chrome, _api, url = api_fixture
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("typeof imagePaths === 'function' && document.querySelector('.card') !== null")
+    assert chrome.js("imagePaths('```js x```\\nsee a/after.png').join()") == "a/after.png"
+    assert chrome.js("imagePaths('```\\n/tmp/in.png\\n```js\\n/tmp/still-in.png\\n```\\nb/out.png').join()") == "b/out.png"
+    assert chrome.js("imagePaths('```\\n/tmp/never-closed.png').join()") == ""
 
 
 def test_code_remote_and_extra_pictures_are_left_as_text(api_fixture):

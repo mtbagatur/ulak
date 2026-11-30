@@ -282,6 +282,11 @@ function renderHome(own) {
     for (const el of box.children) { const s = state.sessions.get(el.dataset.key); put(el, 'className', `card b-${s.bucket}${FAILED.includes(s.failed) ? ' b-failed' : ''}${s.pending?.destructive ? ' two-seals' : ''}${isSealed(s.pane_id, s.pending) ? ' stamped' : ''}`); fillDead(el.querySelector('.c-dead'), s.pending); }
   }
   for (const pane of state.busy) setPaneActionsBusy(pane, true);
+  markClipped();
+}
+// The fade means "more below": only a command the card really cuts wears it. A hidden list has no height to measure, so it is asked again when shown.
+function markClipped() {
+  for (const el of document.querySelectorAll('#groups .c-cmd:not(.full-command)')) if (el.clientHeight > 0) el.classList.toggle('clipped', el.scrollHeight > el.clientHeight + 1);
 }
 $('#groups').addEventListener('click', e => {
   const fold = e.target.closest('[data-toggle]')?.dataset.toggle;
@@ -490,7 +495,7 @@ function showHome() {
   const from = focusIsIn('#session') && state.current;
   state.current = null; state.prompt = null; $('#session').hidden = true; $('#home').hidden = false;
   $('#promptZone').innerHTML = ''; $('#promptStatus').textContent = ''; hideSheet(); dropCall();
-  updateConnection();
+  updateConnection(); markClipped();
   if (from) ([...document.querySelectorAll('.card')].find(el => el.dataset.key === from)?.querySelector('.card-open') || $('#newSession')).focus({preventScroll: true});
 }
 
@@ -749,6 +754,8 @@ const callName = m => [m.tool || t('tool'), firstLine(m.text)].filter(Boolean).j
 const counted = m => typeof m.added === 'number' && typeof m.removed === 'number';
 const plusMinus = (added, removed) => `<span class="add">+${added}</span> <span class="del">−${removed}</span>`;
 const toolSig = m => [m.id, m.state, (m.text || '').length, (m.result || '').length, m.added, m.removed, m.lines, subSig(m)].join('|');
+// Words can change without their length or ending changing; the key keeps the node, this says it must be drawn again.
+function textSig(text) { let h = 0; for (let i = 0, s = String(text || ''); i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
 function itemsOf(messages, source) {
   const items = [], seen = new Map();
   let run = null;
@@ -767,7 +774,7 @@ function itemsOf(messages, source) {
     const nth = seen.get(base) || 0; seen.set(base, nth + 1);  // the same words said twice are two messages
     items.push({kind: m.agent ? 'sub' : 'msg', key: `${base}#${nth}`, messages: [m]});
   }
-  for (const item of items) { item.source = source; item.sig = [item.kind, source, LANG, ...item.messages.map(m => m.role === 'tool' ? toolSig(m) : '')].join('~'); }
+  for (const item of items) { item.source = source; item.sig = [item.kind, source, LANG, ...item.messages.map(m => m.role === 'tool' ? toolSig(m) : textSig(m.text))].join('~'); }
   return items;
 }
 function runLabel(calls) {
@@ -827,10 +834,11 @@ function fill(node, item) {
 // A picture a message points at is shown under it, read through the same /file rules as its link. Nothing remote is fetched.
 function imagePaths(text) {
   const lines = [], found = new Set();
-  let fenced = false;
+  let fenced = false;  // the same rule the text is drawn by: MD_FENCE opens, a bare ``` closes
   for (const line of String(text || '').split('\n')) {
-    if (/^[ \t]*```/.test(line)) fenced = !fenced;
-    else if (!fenced) lines.push(line);
+    if (fenced) fenced = line.trim() !== '```';
+    else if (MD_FENCE.test(line)) fenced = true;
+    else lines.push(line);
   }
   for (const m of lines.join('\n').matchAll(/\]\(([^)\s]{1,500})\)|(?:^|[^\w.\-\/])((?:\/|\.\.?\/|[\w.\-]+\/)[^\s<>"'`]+)/g)) {
     const path = m[1] || splitTrailing(m[2])[0];

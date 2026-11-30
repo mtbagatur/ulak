@@ -6,6 +6,7 @@ Two sources:
   UI chrome and cut into blocks.
 """
 import difflib
+import functools
 import json
 import re
 import time
@@ -231,24 +232,33 @@ def _edit_facts(name, inp):
     old, new = inp.get("old_string"), inp.get("new_string")
     if name != "Edit" or not isinstance(old, str) or not isinstance(new, str):
         return {}
+    diff, added, removed, cut = _line_diff(old, new)
+    if diff is None:
+        return {}
+    facts = {"diff": [list(row) for row in diff], "added": added, "removed": removed}
+    if cut:
+        facts["diff_cut"] = True
+    return facts
+
+
+@functools.lru_cache(maxsize=256)
+def _line_diff(old, new):
+    """(rows, added, removed, cut) for two texts, remembered: the same call is read again on every look at its conversation."""
     old, new = old.splitlines(), new.splitlines()
     if max(len(old), len(new)) > DIFF_INPUT:
-        return {}
+        return None, 0, 0, False
     diff, added, removed, cut = [], 0, 0, False
     for n, line in enumerate(list(difflib.unified_diff(old, new, n=2, lineterm=""))[2:]):
         if line.startswith("@@"):
             if n:
-                diff.append(["…", ""])
+                diff.append(("…", ""))
             continue
         kind, text = line[0], line[1:]
         added += kind == "+"
         removed += kind == "-"
         cut = cut or len(text) > DIFF_WIDTH
-        diff.append([kind, text[:DIFF_WIDTH]])
-    facts = {"diff": diff[:DIFF_LINES], "added": added, "removed": removed}
-    if cut or len(diff) > DIFF_LINES:
-        facts["diff_cut"] = True
-    return facts
+        diff.append((kind, text[:DIFF_WIDTH]))
+    return tuple(diff[:DIFF_LINES]), added, removed, cut or len(diff) > DIFF_LINES
 
 
 def _outcome(block, record):
@@ -294,7 +304,7 @@ def claude_page(path, end=None, start=None, max_messages=60, tail_bytes=700_000)
         window = tail_bytes
         while True:
             begin = max(0, end - window) if start is None else max(min(start, end), end - ANCHOR_BYTES)
-            msgs, offsets, model = _parse(_whole_lines(f, begin, reach), upto)
+            msgs, offsets, model = _parse(_whole_lines(f, begin, reach, finish=upto is not None), upto)
             if begin == 0 or start is not None or len(msgs) >= min(max_messages, 20) or msgs and window >= ANCHOR_BYTES:
                 break
             window *= 2  # screenshots and long tool output make lines wider than the window
@@ -309,11 +319,16 @@ def claude_page(path, end=None, start=None, max_messages=60, tail_bytes=700_000)
     return msgs, pretty_model(model), offsets[0] if msgs and older else 0
 
 
-def _whole_lines(f, begin, end):
-    """(offset, text) of every line that starts at or after `begin` and before `end`."""
+LONG_LINE = 20_000_000  # the most that is read past `end` to finish one line
+
+
+def _whole_lines(f, begin, end, finish=False):
+    """(offset, text) of every line that starts at or after `begin` and before `end`. With `finish`, a last line that runs past `end` is read to its end."""
     f.seek(max(0, begin - 1))
     offset = f.tell()
     data = f.read(end - offset)
+    if finish and not data.endswith(b"\n"):
+        data += f.readline(LONG_LINE)
     if begin:  # unless the byte before was a newline, the first piece is the end of an earlier line
         first = data.find(b"\n") + 1
         if not first:

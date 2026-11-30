@@ -1307,6 +1307,10 @@ async def chat(pane: str, limit: int = 60, anchor: int | None = Query(None, alia
     discard_changed_confirmation(pane, (prompt or {}).get("fingerprint"))
     if messages is None:
         messages = screen_chat(screen, max(10, min(limit, 200)))
+    elif status in ("idle", "done"):  # the agent has stopped: a call the record never answered is not still running. A background agent may be.
+        for m in messages:
+            if m.get("role") == "tool" and m.get("state") == "running" and "agent" not in m:
+                m["state"] = "unknown"
     hint = next((l.strip() for l in reversed(strip_ansi(screen).splitlines()[-12:]) if SPINNER.match(l)), "") if status == "working" else ""
     return {"messages": messages, "source": source, "prompt": prompt, "status": status, "hint": hint, "session": item, "receipt": latest_receipt(pane),
             "start": start, "conversation": sid or "", "meters": meters, "now": time.time()}
