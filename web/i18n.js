@@ -88,7 +88,7 @@ const ERR_TR = {
   'No handoff is under way': 'Süren bir devir yok',
   'Say on or off': 'Açık mı kapalı mı, belirt',
   'Wrong position': 'Geçersiz konum', 'No such conversation': 'Böyle bir sohbet yok', 'No conversation to search': 'Aranacak sohbet yok', 'Search for 2 to 80 characters': 'Arama 2 ile 80 karakter arasında olmalı',
-  'Session is closed or unknown': 'Oturum kapalı ya da bilinmiyor', 'Message is empty': 'Mesaj boş', 'Quick-send target not found': 'Hedef oturum bulunamadı',
+  'Session is closed or unknown': 'Oturum kapalı ya da bilinmiyor', 'Message is empty': 'Mesaj boş', 'Message id is not valid': 'Mesaj kimliği geçersiz', 'Quick-send target not found': 'Hedef oturum bulunamadı',
   'Session is no longer waiting for approval': 'Oturum artık onay beklemiyor', 'No recognised approval on screen; use the terminal': 'Ekranda tanınan bir onay yok; terminali kullan',
   'The approval screen changed; refresh': 'Onay ekranı değişti; yenile', 'This prompt has no such option': 'Bu istemde böyle bir seçenek yok',
   'A reply is already in progress': 'Bir yanıt zaten gönderiliyor', 'The confirmation is no longer valid; try again': 'İkinci onayın süresi doldu veya ekran değişti. Yeniden dene.',

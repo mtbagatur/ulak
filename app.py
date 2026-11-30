@@ -79,6 +79,8 @@ read_cache = {}     # pane -> (time, screen text, status, read source)
 pushed = {}         # pane -> last pushed prompt fingerprint
 work_started = {}   # pane -> when the current working stretch began (kept while blocked)
 delivery_tasks = set()
+sending = {}         # message id -> lock held while that message is on its way to the agent
+SENT_KEEP = 500      # message ids remembered in .state/sent.json
 client_presence = {} # opaque browser UUID -> last visible heartbeat timestamp
 PRESENCE_TTL = 10
 PRESENCE_STEP = 5    # a push held back for a watching phone looks again this often
@@ -136,6 +138,7 @@ ALLOWED_KEYS = {"esc": "esc", "enter": "Enter", "up": "Up", "down": "Down", "lef
 
 class Action(BaseModel):
     text: str | None = None
+    id: str | None = None
     decision: str | None = None
     confirm_token: str | None = None
     fingerprint: str | None = None
@@ -1386,8 +1389,24 @@ async def prompt(pane: str, action: Action):
     must_exist(pane)
     if not action.text or not action.text.strip():
         raise HTTPException(400, "Message is empty")
+    if action.id is not None and not re.fullmatch(r"[0-9a-z]{8,40}", action.id):
+        raise HTTPException(400, "Message id is not valid")
     await must_be_agent(pane)
-    sent = await client.call("agent.prompt", {"target": pane, "text": action.text})
+    if action.id is None:
+        sent = await client.call("agent.prompt", {"target": pane, "text": action.text})
+        touch_active(pane, time.time())
+        return sent
+    # The phone names each message. When the answer to a send is lost on the way back, "Try again" carries the same name:
+    # the agent is typed to once and the second request is told so. A send that failed leaves no record, so it can be tried again.
+    if len(sending) > SENT_KEEP:  # a sent id is in the file by now; only what is on its way still needs its lock
+        for key in [k for k, lock in sending.items() if not lock.locked()]:
+            del sending[key]
+    async with sending.setdefault(action.id, asyncio.Lock()):
+        seen = [x for x in read_json(STATE / "sent.json", list) if isinstance(x, str)]
+        if action.id in seen:
+            return {"again": True}
+        sent = await client.call("agent.prompt", {"target": pane, "text": action.text})
+        save_file(STATE / "sent.json", json.dumps((seen + [action.id])[-SENT_KEEP:]))
     touch_active(pane, time.time())
     return sent
 

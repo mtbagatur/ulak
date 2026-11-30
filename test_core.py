@@ -4016,3 +4016,64 @@ def test_limit_news_is_off_unless_asked_for_and_only_listed_in_quiet_hours(monke
     pushed = _limit_server(monkeypatch, tmp_path, 84, quiet=True)
     asyncio.run(api.limit_tick())
     assert pushed == [] and len(json.loads((tmp_path / "notifications.json").read_text())) == 1
+
+
+class PromptHerdr(FakeHerdr):
+    """Counts what was really typed into the agent."""
+    def __init__(self): super().__init__(""); self.typed, self.fail = [], False
+    async def call(self, method, params=None):
+        if method == "agent.prompt":
+            if self.fail: raise HerdrError("fake transport error before typing")
+            self.typed.append(params["text"]); return {"ok": True}
+        return await super().call(method, params)
+
+def _prompt_setup(monkeypatch):
+    _, c, h = _setup2(monkeypatch, "")
+    fake = PromptHerdr()
+    monkeypatch.setattr(api, "client", fake)
+    return fake, c, h
+
+def test_a_message_sent_again_under_the_same_id_is_typed_once(monkeypatch):
+    fake, c, h = _prompt_setup(monkeypatch)
+    path, body = "/api/sessions/w9:p1/prompt", {"text": "run the tests", "id": "mb3k2x9qa1b2c3"}
+    first, again = c.post(path, headers=h, json=body), c.post(path, headers=h, json=body)
+    assert first.status_code == again.status_code == 200 and fake.typed == ["run the tests"]
+    assert "again" not in first.json() and again.json()["again"] is True
+    # another id is another message, even with the same words; a message with no id is typed every time
+    assert c.post(path, headers=h, json={**body, "id": "mb3k2x9qzzzzzz"}).status_code == 200
+    assert c.post(path, headers=h, json={"text": "run the tests"}).status_code == 200
+    assert fake.typed == ["run the tests"] * 3
+
+def test_a_message_that_never_reached_the_agent_can_be_sent_again_under_its_id(monkeypatch):
+    fake, c, h = _prompt_setup(monkeypatch)
+    path, body = "/api/sessions/w9:p1/prompt", {"text": "go on", "id": "mb3k2x9qa1b2c3"}
+    fake.fail = True
+    assert TestClient(api.app, raise_server_exceptions=False).post(path, headers=h, json=body).status_code >= 500 and fake.typed == []
+    fake.fail = False
+    assert c.post(path, headers=h, json=body).status_code == 200 and fake.typed == ["go on"]
+
+def test_a_sent_message_is_remembered_across_a_restart_and_a_bad_id_is_refused(monkeypatch):
+    fake, c, h = _prompt_setup(monkeypatch)
+    path, body = "/api/sessions/w9:p1/prompt", {"text": "go on", "id": "mb3k2x9qa1b2c3"}
+    assert c.post(path, headers=h, json=body).status_code == 200
+    monkeypatch.setattr(api, "sending", {})  # all a restart leaves is the file
+    assert c.post(path, headers=h, json=body).json() == {"again": True} and fake.typed == ["go on"]
+    assert c.post(path, headers=h, json={"text": "x", "id": "../../etc"}).status_code == 400 and fake.typed == ["go on"]
+
+def test_two_copies_of_one_message_in_flight_together_are_typed_once(monkeypatch):
+    class Slow(PromptHerdr):
+        async def call(self, method, params=None):
+            if method == "agent.prompt": await asyncio.sleep(0.2)
+            return await super().call(method, params)
+
+    async def scenario():
+        _, _, headers = _setup2(monkeypatch, "")
+        fake = Slow()
+        monkeypatch.setattr(api, "client", fake)
+        body = {"text": "once", "id": "mb3k2x9qa1b2c3"}
+        async with AsyncClient(transport=ASGITransport(api.app), base_url="http://testserver", headers=headers) as c:
+            a, b = await asyncio.gather(c.post("/api/sessions/w9:p1/prompt", json=body), c.post("/api/sessions/w9:p1/prompt", json=body))
+        assert a.status_code == b.status_code == 200 and fake.typed == ["once"]
+        assert sorted("again" in r.json() for r in (a, b)) == [False, True]
+
+    asyncio.run(scenario())

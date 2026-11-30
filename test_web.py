@@ -79,6 +79,7 @@ class FakeAPI:
         self.presence = []
         self.fail_prompt = False
         self.prompts = []
+        self.prompt_ids = []
         self.pins = []
         self.archive_calls = []
         self.archive_fail = False
@@ -274,7 +275,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.handoff({})
             return
         if self.path == "/api/sessions/fake%3Ap1/prompt":
-            api.prompts.append(body["text"])
+            api.prompt_ids.append(body.get("id"))
+            if api.prompt_ids.count(body.get("id")) == 1 or not body.get("id"):  # like the server: one id is typed into the agent once
+                api.prompts.append(body["text"])
             assert api.respond.wait(8), "test did not release the held message"
             self.json({"detail": "Herdr is down"}, 503) if api.fail_prompt else self.json({"ok": True})
             return
@@ -1525,7 +1528,7 @@ def test_a_message_caught_mid_send_comes_back_as_maybe_not_sent_and_is_never_res
     assert api.prompts == ["run the tests"] and chrome.js(STATUS) == "unsent"
 
 
-def test_retry_sends_once_and_delete_removes(api_fixture):
+def test_retry_sends_under_the_same_id_and_delete_removes(api_fixture):
     chrome, api, url = api_fixture
     caught_mid_send(chrome, api, url, "once more")
     chrome.js("window.UNSEEN_MS = 300")
@@ -1535,10 +1538,12 @@ def test_retry_sends_once_and_delete_removes(api_fixture):
     assert chrome.js(MAIL_ACTS) == []
     api.respond.set()
     chrome.wait(f"{STATUS} === 'unseen'")
-    assert api.prompts == ["once more", "once more"]
+    # the first copy may have arrived: "Try again" carries the name the message was first sent under, so the agent is typed to once
+    assert len(api.prompt_ids) == 2 and api.prompt_ids[0] == api.prompt_ids[1] and re.fullmatch(r"[0-9a-z]{8,40}", api.prompt_ids[0])
+    assert api.prompts == ["once more"]
     chrome.click("#messages .msg.pending [data-mail=drop]")
     chrome.wait(f"!{PENDING}")
-    assert chrome.js(STORED) is None and api.prompts == ["once more", "once more"]
+    assert chrome.js(STORED) is None and api.prompts == ["once more"]
 
 
 def test_an_unseen_message_is_not_lost_to_a_stray_tap(api_fixture):

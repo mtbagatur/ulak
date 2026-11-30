@@ -1001,7 +1001,7 @@ addEventListener('pageshow', () => { leaving = false; });
 async function sendItem(pane, item) {
   const has = () => (outbox.get(pane) || []).includes(item);
   item.status = 'sending'; saveOutbox(pane); renderOutbox();
-  const r = await act($('#send'), () => api(`/api/sessions/${encodeURIComponent(pane)}/prompt`, {text: item.text}), '');
+  const r = await act($('#send'), () => api(`/api/sessions/${encodeURIComponent(pane)}/prompt`, /^[0-9a-z]{8,40}$/.test(item.id) ? {text: item.text, id: item.id} : {text: item.text}), '');  // the id is the message's name: sent again under it, the agent is typed to once
   // A request cut off by the page closing is not a refusal: timers do not run on a page that is going away, so the record stays and comes back as "may not have been sent".
   if (!r) await new Promise(done => setTimeout(done, 80));
   if (!has() || leaving) return;
