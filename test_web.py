@@ -3720,13 +3720,21 @@ def test_a_refused_archive_leaves_the_card_where_it_was_and_says_so(api_fixture)
     assert chrome.js("document.querySelector('.toast').textContent") == "Could not archive" and chrome.js("!!document.querySelector('.g-idle .card') && !document.querySelector('.g-archived')")
 
 
+def tap_the_moment_it_shows(chrome, where, button):
+    # The page taps for itself as the new question is drawn. A tap sent from here after seeing it can arrive later than
+    # the 700 ms reading time on a busy machine, and then it is rightly let through (seen 29.11 and 30.11.2026).
+    chrome.js("""new MutationObserver((_, o) => {
+        const b = document.querySelector(%s)?.textContent.includes('git push --force') && document.querySelector(%s);
+        if (b) { o.disconnect(); b.click(); }
+    }).observe(document.body, {childList: true, subtree: true, characterData: true}); true""" % (json.dumps(where), json.dumps(button)))
+
+
 def test_a_question_that_appears_under_the_finger_is_not_answered_by_that_tap(api_fixture):
     chrome, api, url = api_fixture
     chrome.cdp("Page.navigate", url=url)
     chrome.wait("document.querySelector('[data-act=approve]') !== null")
+    tap_the_moment_it_shows(chrome, ".card", "[data-act=approve]")
     api.publish_prompt({**APPROVAL, "details": "git push --force", "fingerprint": "sudden"})
-    # Seen and tapped in one step: a slow machine must not spend the reading time between the two.
-    chrome.wait("document.querySelector('.card').textContent.includes('git push --force') && (document.querySelector('[data-act=approve]').click(), true)")
     chrome.wait("document.querySelector('#toasts')?.textContent.includes('just appeared')")
     assert api.requests == []
     time.sleep(0.8)
@@ -3738,8 +3746,8 @@ def test_a_question_that_replaces_another_in_the_open_session_waits_to_be_read(a
     chrome, api, url = api_fixture
     open_first(chrome, url)
     chrome.wait("document.querySelector('#promptZone [data-d=approve]') !== null")
+    tap_the_moment_it_shows(chrome, "#promptZone", "#promptZone [data-d=deny]")
     api.publish_prompt({**APPROVAL, "details": "git push --force", "fingerprint": "sudden"})
-    chrome.wait("document.querySelector('#promptZone').textContent.includes('git push --force') && (document.querySelector('#promptZone [data-d=deny]').click(), true)")
     chrome.wait("document.querySelector('#toasts')?.textContent.includes('just appeared')")
     assert api.requests == []
     time.sleep(0.8)
