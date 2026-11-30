@@ -4076,14 +4076,14 @@ def test_problems_only_shows_what_failed_or_was_refused_and_says_so_when_there_i
 
 
 def test_an_opaque_fixed_strip_lies_on_the_top_edge_and_the_page_asks_for_no_translucent_status_bar(api_fixture):
-    # iOS 27 blurs the top of a home-screen app unless both hold (measured on the 27.2 simulator, 30.11.2026).
+    # iOS 27 blurs the top of a home-screen app unless both hold (measured on the 27.2 simulator, 30.11 and 01.12.2026).
     chrome, api, url = api_fixture
     assert "apple-mobile-web-app-status-bar-style" not in (WEB / "index.html").read_text()
     open_first(chrome, url)
     strip = "(() => { const s = document.querySelector('#topEdge'), r = s.getBoundingClientRect(), c = getComputedStyle(s); return [c.position, r.top, r.left, r.width === innerWidth, r.height, c.backgroundColor === getComputedStyle(document.body).backgroundColor, c.pointerEvents, c.backdropFilter || 'none', s.parentElement === document.body]; })()"
-    assert chrome.js(strip) == ["fixed", 0, 0, True, 0, True, "none", "none", True]  # no inset in a browser tab, so no height there
-    chrome.js("document.querySelector('#topEdge').style.height = '47px'")  # as under an iPhone's clock
-    assert chrome.js("(() => { const s = document.querySelector('#topEdge'), e = document.elementFromPoint(innerWidth / 2, 20); return [s.getBoundingClientRect().height, e === s]; })()") == [47, False]  # taps pass through it
+    assert chrome.js(strip) == ["fixed", 0, 0, True, 0, True, "none", "none", True]  # no height in a browser tab
+    chrome.js("document.documentElement.classList.add('ios', 'installed')")  # the home-screen app on an iPhone
+    assert chrome.js("(() => { const s = document.querySelector('#topEdge'), e = document.elementFromPoint(innerWidth / 2, 6); return [s.getBoundingClientRect().height, e === s, parseFloat(getComputedStyle(document.querySelector('#toasts')).top) >= 12]; })()") == [12, False, True]  # thick enough for iOS to count it, taps pass through, a toast starts below it
     veil = "getComputedStyle(document.querySelector('#topEdge'), '::after').content"
     assert chrome.js(veil) == "none"
     chrome.js("document.querySelector('#sheetBack').hidden = false")
