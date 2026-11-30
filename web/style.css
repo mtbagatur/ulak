@@ -22,6 +22,9 @@ body{overflow:hidden;-webkit-text-size-adjust:100%}
 /* The home-screen app draws under the iPhone status bar (black-translucent), so the page's own ground reaches the clock in either theme. Measured there on 22 and 26.11.2026: the webview then ends 47px above the screen bottom (inner=797, screen=844) and growing body/#app is clipped. .under lets the document itself be that much taller (being measured); while the webview is still short app.js keeps .sa, and the 34px bottom inset, already outside the page, is dropped. */
 html.under{min-height:calc(100% + env(safe-area-inset-top))}
 .sa{--safe-b:0px}
+/* Tries for the iOS 26 top blur, switched from app.js and being measured on the phone (30.11.2026). */
+#tryStrip{position:fixed;top:0;left:0;right:0;z-index:80;height:max(env(safe-area-inset-top),12px);background:var(--bg);pointer-events:none}
+html.try-f #app{position:fixed}
 /* Flat ground up to the top, in a browser tab and under the clock alike: a glow or a fade there shows as bands on the phone. */
 #home{background:var(--bg)}
 .screen{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;padding:0 var(--safe-r) 0 var(--safe-l);background:var(--bg)}

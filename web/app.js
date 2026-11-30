@@ -1568,6 +1568,23 @@ $('#fileIn').onchange = async e => {
 // Measured 29.11.2026 in the home-screen app (iPhone, portrait): the keyboard took 396px (844 -> 448), and focus had already left the text field while it was still up.
 const keyboardUp = (was, lost, typing) => was ? lost >= 100 : lost > 150 && typing;
 if (/iPhone|iPad|iPod/.test(navigator.userAgent)) document.documentElement.classList.add('ios');
+// Being measured (30.11.2026): iOS 26 blurs the top line of the home-screen app, and the page has no switch for it. WebKit hides that
+// effect only when a full-width fixed or sticky box sits on the top edge (LocalFrameView.cpp, fixed container edges). The tries below
+// change one thing each, last until the app is closed (sessionStorage, nothing is kept), and are stepped through by tapping the small tag on the left edge:
+//   b = an opaque fixed strip over the clock, f = #app itself fixed, a = the document no taller than the screen (.under off).
+// ?try=c takes the status-bar tag out of the page, for a second install without it; ?try=b|f|a| sets a try from a browser tab.
+const TRIES = ['', 'b', 'f', 'a'];
+let tryNow = '';
+try { const q = /[?&]try=([abf]?)(?:&|$)/.exec(location.search); if (q) sessionStorage.setItem('ulak.try', q[1]); tryNow = sessionStorage.getItem('ulak.try') || ''; if (!TRIES.includes(tryNow)) tryNow = ''; } catch {}
+if (/[?&]try=c(?:&|$)/.test(location.search)) { const m = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]'); if (m) m.remove(); }
+if (tryNow) document.documentElement.classList.add('try-' + tryNow);
+if (tryNow === 'b') { const s = document.createElement('div'); s.id = 'tryStrip'; document.body.append(s); }
+const tryTag = () => { if ($('#tryTag')) return;
+  const t = document.createElement('button'); t.id = 'tryTag'; t.type = 'button'; t.textContent = 'try ' + (tryNow || '-');
+  t.style.cssText = 'position:fixed;left:2px;top:45%;z-index:99999;min-height:0;padding:6px 8px;font:12px/1.3 monospace;background:#000c;color:#0f0;border:1px solid #0f0;border-radius:6px';
+  t.onclick = () => { try { sessionStorage.setItem('ulak.try', TRIES[(TRIES.indexOf(tryNow) + 1) % TRIES.length]); } catch {} location.replace(location.pathname); };  // without the query: a ?try= left in the address would set its own letter again
+  document.body.append(t); };
+if (tryNow) tryTag();
 if (window.visualViewport) {
   let baseH = 0, kbUp = false;
   const bases = {};  // tallest viewport seen at each width: turning the phone starts a new one, so the portrait height is not held against landscape
@@ -1582,7 +1599,7 @@ if (window.visualViewport) {
     baseH = bases[w] = Math.max(bases[w] || 0, visualViewport.height);  // tallest viewport seen = keyboard closed (innerHeight also shrinks in a home-screen app)
     if (!(fresh && kbUp)) kbUp = keyboardUp(kbUp, baseH - visualViewport.height, !!document.activeElement && document.activeElement.matches('textarea,input,[contenteditable]'));  // turned with the keyboard up: nothing to compare against yet, so it stays up
     const kb = kbUp;
-    if (sa && !under && parseFloat(getComputedStyle(probe).paddingTop) > 0) { under = true; document.documentElement.classList.add('under'); }
+    if (sa && !under && tryNow !== 'a' && parseFloat(getComputedStyle(probe).paddingTop) > 0) { under = true; document.documentElement.classList.add('under'); }
     if (under) document.documentElement.classList.toggle('sa', screen.height - baseH > 20 && innerWidth < innerHeight + 200);
     document.documentElement.classList.toggle('kb', kb);
     // Measured on iPhone (?debug=1, Safari tab): visualViewport already ends above the URL pill and ^ v done bar, so no reserve is needed
@@ -1591,7 +1608,7 @@ if (window.visualViewport) {
   const errs = [];  // the last script errors, for the report the strip can send
   const noteErr = text => { errs.push(`${new Date().toISOString().slice(11, 19)} ${String(text).slice(0, 300)}`); if (errs.length > 20) errs.shift(); };
   addEventListener('error', e => noteErr(e.message || 'error')); addEventListener('unhandledrejection', e => noteErr(`rejected: ${e.reason && e.reason.message || e.reason}`));
-  const startDebug = () => { if (debugOn) return; debugOn = true;  // on-screen metrics for diagnosing keyboard gaps
+  const startDebug = () => { if (debugOn) return; debugOn = true; tryTag();  // on-screen metrics for diagnosing keyboard gaps
     const d = document.createElement('pre');
     d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;margin:0;padding:4px 6px;font:11px/1.3 monospace;background:#000c;color:#0f0;pointer-events:none;white-space:pre-wrap';
     document.body.appendChild(d);
@@ -1603,6 +1620,7 @@ if (window.visualViewport) {
       `vv.h=${visualViewport.height.toFixed(0)} vv.top=${visualViewport.offsetTop.toFixed(0)} inner=${innerHeight} outer=${outerHeight} screen=${screen.height} base=${baseH.toFixed(0)}\n` +
       `html.clientH=${de.clientHeight} body.clientH=${document.body.clientHeight} app.bottom=${ar ? ar.bottom.toFixed(0) : '-'} composer.bottom=${r ? r.bottom.toFixed(0) : '-'} --vvh=${de.style.getPropertyValue('--vvh')}\n` +
       `safe t/r/b/l=${cs.paddingTop}/${cs.paddingRight}/${cs.paddingBottom}/${cs.paddingLeft} standalone=${navigator.standalone === true || matchMedia('(display-mode: standalone)').matches} scrollY=${scrollY.toFixed(0)} cls=${de.className}\n` +
+      `try=${tryNow || '-'} barTag=${document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]') ? 'yes' : 'no'} top.top=${(() => { const t = $($('#session').hidden ? '#home .top' : '#session .top'); return t ? t.getBoundingClientRect().top.toFixed(0) : '-'; })()} app.pos=${a ? getComputedStyle(a).position : '-'}\n` +
       `docH=${de.scrollHeight} html.h=${de.getBoundingClientRect().height.toFixed(0)} fixedBottom=${fx.getBoundingClientRect().bottom.toFixed(0)} dock.bottom=${dk ? dk.getBoundingClientRect().bottom.toFixed(0) : '-'}`; };
     visualViewport.addEventListener('resize', dbg); visualViewport.addEventListener('scroll', dbg); document.addEventListener('focusin', () => setTimeout(dbg, 300)); setInterval(dbg, 500); dbg();
     // A home-screen app cannot be looked at from the machine, so the strip can send what it measured there: sizes, boxes and

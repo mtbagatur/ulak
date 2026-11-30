@@ -4073,3 +4073,22 @@ def test_problems_only_shows_what_failed_or_was_refused_and_says_so_when_there_i
     chrome.wait("document.querySelector('#readBar span').textContent === 'Yalnız sorunlar · yüklenen kısımda yok'")
     assert chrome.js("document.querySelector('#readBar button').textContent") == "Hepsini göster"
     assert chrome.js("document.documentElement.scrollWidth") <= 320
+
+
+def test_the_tries_for_the_top_blur_change_one_thing_each_and_step_from_the_tag(api_fixture):
+    chrome, api, url = api_fixture
+    open_first(chrome, url)
+    look = "[document.documentElement.className.split(' ').filter(c => c.startsWith('try-')).join(), !!document.querySelector('#tryStrip'), getComputedStyle(document.querySelector('#app')).position, document.querySelector('#tryTag') ? document.querySelector('#tryTag').textContent : null, !!document.querySelector('meta[name=\"apple-mobile-web-app-status-bar-style\"]')]"
+    assert chrome.js(look) == ["", False, "absolute", None, True]  # untouched unless a try is asked for
+    open_first(chrome, url + "?try=b")
+    assert chrome.js(look) == ["try-b", True, "absolute", "try b", True]
+    strip = chrome.js("(() => { const s = document.querySelector('#tryStrip'), r = s.getBoundingClientRect(), c = getComputedStyle(s); return [c.position, r.top, r.width === innerWidth, r.height > 10, c.backgroundColor === getComputedStyle(document.body).backgroundColor, c.pointerEvents]; })()")
+    assert strip == ["fixed", 0, True, True, True, "none"]
+    for name, seen in (("f", ["try-f", False, "fixed", "try f", True]), ("a", ["try-a", False, "absolute", "try a", True]), ("", ["", False, "absolute", None, True])):
+        chrome.click("#tryTag")  # the next try survives the reload, and only that
+        chrome.wait(f"sessionStorage.getItem('ulak.try') === {json.dumps(name)} && document.readyState === 'complete' && (document.querySelector('#tryTag') ? document.querySelector('#tryTag').textContent : '') === {json.dumps('try ' + name if name else '')}")
+        assert chrome.js(look) == seen
+    open_first(chrome, url + "?try=c")  # the second install: the page without the status-bar tag
+    assert chrome.js(look) == ["", False, "absolute", None, False]
+    open_first(chrome, url + "?debug=1")  # the strip brings the tag, so a home-screen app reaches the tries with six taps
+    assert chrome.js(look)[3] == "try -"
