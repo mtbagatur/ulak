@@ -1,0 +1,72 @@
+name: iOS simulator tour
+
+# Looks at the app on an iPhone simulator, installed to the home screen. Runs only for branches named ios-sim/...
+on:
+  push:
+    branches: ["ios-sim/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  tour:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3  # more than this and the macOS queue drops jobs
+      matrix:
+        include:
+          # iOS 27 is where the top blur is; iOS 26 is where the status bar once failed to follow the app's own theme.
+          - {name: ios27-light, os: xcode-27, url: "http://127.0.0.1:8766/", look: light, rt: last}
+          - {name: ios27-dark, os: xcode-27, url: "http://127.0.0.1:8766/", look: dark, rt: last}
+          - {name: ios26-light, os: macos-26, url: "http://127.0.0.1:8766/", look: light, rt: last}
+          - {name: ios26-dark, os: macos-26, url: "http://127.0.0.1:8766/", look: dark, rt: last}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start the demo
+        run: |
+          python -m pip install -q -r requirements.txt
+          nohup python tools/demo_server.py > /tmp/demo.log 2>&1 &
+          (cd tools/ios-sim && nohup python -m http.server 8767 --bind 127.0.0.1 > /tmp/control.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8766/ > /dev/null && break; sleep 1; done
+          curl -fs http://127.0.0.1:8766/ | head -c 200
+      - name: Boot an iPhone
+        run: |
+          mkdir -p /tmp/ulak-shots
+          ls -d /Applications/Xcode_27.2.app 2>/dev/null && sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version | tee /tmp/ulak-shots/xcode.txt
+          xcrun simctl list runtimes | tee -a /tmp/ulak-shots/xcode.txt
+          RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable'] and 'iPhone' not in x['identifier']]; print(sorted(r, key=lambda x: [int(p) for p in x['version'].split('.')])[0 if '${{ matrix.rt }}' == 'first' else -1]['identifier'])")
+          # CoreSimulator is sometimes not ready in the first seconds of a job: ask again rather than lose the job.
+          for i in 1 2 3 4 5; do
+            UDID=$(xcrun simctl create ulak "iPhone 13" "$RT" 2>/dev/null || xcrun simctl create ulak "iPhone 16" "$RT" 2>/dev/null || xcrun simctl create ulak "iPhone 17" "$RT") && break
+            xcrun simctl list devicetypes | grep -c iPhone || true
+            sleep 15
+          done
+          echo "runtime=$RT device=$UDID" | tee -a /tmp/ulak-shots/xcode.txt
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || { sleep 15; xcrun simctl boot "$UDID"; }
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance ${{ matrix.look }}
+          for i in 1 2 3 4; do xcrun simctl openurl "$UDID" "${{ matrix.url }}" && break; sleep 20; done  # a cold simulator has timed out on this
+          sleep 45
+          xcrun simctl io "$UDID" screenshot /tmp/ulak-shots/00-simctl-safari.png
+      - name: Tour
+        continue-on-error: true
+        run: |
+          brew install xcodegen
+          cd tools/ios-sim && xcodegen
+          set -o pipefail
+          xcodebuild test -retry-tests-on-failure -test-iterations 3 -project UlakSim.xcodeproj -scheme Tour -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/ulak-shots/xcodebuild.log | grep -E "error|Test Case|TEST|XCTFail|failed" | tail -60
+      - name: Last look
+        if: always()
+        run: xcrun simctl io "$UDID" screenshot /tmp/ulak-shots/99-simctl-end.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ulak-shots-${{ matrix.name }}
+          path: /tmp/ulak-shots

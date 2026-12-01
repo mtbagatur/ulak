@@ -44,7 +44,7 @@ Seen on the phone on 30.11.2026, a day after it reported Safari 27.2: in the hom
 - The simulator on iOS 26.5 shows no blur, even on a plain page whose text scrolls under the clock. On iOS 27.2 the same page is blurred there, and Ulak's header was blurred exactly as on the phone. So it is the system's doing from iOS 27 on, not the page's CSS.
 - Tried one at a time, each as a fresh install, and still blurred: an opaque fixed strip over the clock; `#app` itself fixed; the document no taller than the screen; the page without the `black-translucent` status-bar tag.
 - Clear only with two of them together: no `black-translucent` tag, and an opaque fixed box across the top edge at least 12 px thick. A strip as tall as the top inset did not do it, because without the tag the inset reads 0.
-- Without the tag the clock's band still took the page's colour, also when the app's own theme was the opposite of the system's (both directions). On iOS 26 this had been measured the other way on the phone (26.11), which is why the tag was there.
+- Without the tag the clock's band still took the page's colour, also when the app's own theme was the opposite of the system's (both directions, on iOS 27.2 and on iOS 26.5). On the phone, then on iOS 26, this had been measured the other way (26.11), which is why the tag was there; the simulator did not show that again.
 - A page cannot dim the clock's band any more: with a sheet open the band stays in the page's colour while the page below it dims.
 - An app already on the home screen keeps the status-bar style it was installed with. It has to be removed and added again to lose the blur.
 
@@ -58,7 +58,7 @@ Seen on the phone on 30.11.2026, a day after it reported Safari 27.2: in the hom
 Written into the code on someone else's word, or not yet seen on the phone:
 
 - The fix for the top blur on the phone itself. It was seen only on the iOS 27.2 simulator.
-- Whether iOS 26 phones, which never had the blur, show the old mismatch again without the status-bar tag: a bar that does not follow the app's own theme.
+- The clock's band on an iOS 26 phone without the status-bar tag. The 26.5 simulator showed it following the app's own theme; the phone has since moved to iOS 27.
 - iOS keeping every notification whatever its `tag`. The service worker closes a session's older notifications itself because other projects report this. Two notifications from one session have not yet been watched on our phone.
 - The canvas size limit behind the 4096 px cap when a photo is redrawn to drop its location.
 - Apple refusing a push `Topic` of certain lengths. The topic is a fixed-length digest for that reason; no refusal was observed here.

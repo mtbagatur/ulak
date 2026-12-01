@@ -1,0 +1,33 @@
+name: UlakSim
+options:
+  bundleIdPrefix: dev.ulak.sim
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ulak.sim.host
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  Tour:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tour]
+    dependencies:
+      - target: Host
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ulak.sim.tour
+schemes:
+  Tour:
+    build:
+      targets:
+        Host: all
+        Tour: [test]
+    test:
+      targets: [Tour]
