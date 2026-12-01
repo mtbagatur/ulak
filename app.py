@@ -507,7 +507,7 @@ async def make_card(agent, force=False):
                 card["transcript"] = True
                 card["model"] = card["model"] or model
                 card["meters"] = await asyncio.to_thread(cached_meters, path)
-                if out := held(card["bucket"], card["meters"]):  # quiet only because it waits for its own work
+                if out := held(card["bucket"], card["meters"], time.time()):  # quiet only because it waits for its own work
                     card["bucket"], card["waiting"] = "working", out
             except OSError:
                 pass

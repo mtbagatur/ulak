@@ -74,12 +74,18 @@ def bucket(status, since=None, now=None):
     return status if status in BUCKETS else "unknown"
 
 
-def held(bucket, meters):
+HELD_MAX = 7200  # work sent out this long ago with no word since is not what the session waits for: its end was most likely never written
+
+
+def held(bucket, meters, now=None):
     """How many subagents and background commands a quiet session is still waiting on. A session with any is not idle:
-    it will go on by itself when they come back. 0 while it works or asks, where the card already says more."""
+    it will go on by itself when they come back. 0 while it works or asks, where the card already says more.
+
+    A command killed with its terminal leaves no notice in the record, so what went out `HELD_MAX` ago or earlier is no longer waited for."""
     if bucket not in ("idle", "done") or not isinstance(meters, dict):
         return 0
-    return sum((meters.get(key) or {}).get("running", 0) for key in ("agents", "tasks"))
+    out = [meters.get(key) or {} for key in ("agents", "tasks")]
+    return sum(m.get("running", 0) for m in out if now is None or not m.get("since") or now - m["since"] < HELD_MAX)
 
 
 def status_rank(session):

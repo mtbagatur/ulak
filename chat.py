@@ -507,12 +507,12 @@ def claude_meters(path, tail_bytes=700_000):
     meters, since, seen = {}, None, False
     # Only the ones the record still shows as out. One whose answer is missing from a page of history is not counted.
     msgs = _parse(lines)[0]
-    running = sum(m.get("agent", {}).get("state") == "running" for m in msgs)
-    if running:
-        meters["agents"] = {"running": running}
-    tasks = sum(m.get("background") == "running" for m in msgs)
-    if tasks:
-        meters["tasks"] = {"running": tasks}
+    out = {"agents": [m for m in msgs if m.get("agent", {}).get("state") == "running"], "tasks": [m for m in msgs if m.get("background") == "running"]}
+    for key, sent in out.items():
+        if sent:
+            meters[key] = {"running": len(sent)}
+            if latest := max(_epoch(m.get("ts")) or 0 for m in sent):  # when the last of them went out; a card stops waiting for work this old
+                meters[key]["since"] = latest
     for _, line in reversed(lines):
         if '"usage"' not in line and "compact_boundary" not in line:
             continue

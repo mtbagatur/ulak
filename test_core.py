@@ -3925,6 +3925,70 @@ def test_a_damaged_archive_file_hides_nothing_it_cannot_read(monkeypatch, tmp_pa
     assert api.archived == ({"w8:p1": "abc"} if "w8" in damage else {})
 
 
+# --- a quiet session that waits for its own work: put away, and left behind ---
+
+def _out(monkeypatch, tmp_path, *lines, now=T0 + 600):
+    """A quiet Claude session whose record ends with these lines, looked at ten minutes after T0."""
+    _, c, h = _switch(monkeypatch, tmp_path)
+    path = _log(tmp_path / "out.jsonl", *lines)
+    monkeypatch.setattr(api, "claude_path", lambda *a: path)
+    monkeypatch.setattr(api, "meters_cache", {})
+    monkeypatch.setattr(api, "archived", {})
+    monkeypatch.setattr(api, "woke", {})
+    monkeypatch.setattr(api.time, "time", lambda: now)
+    return c, h, path
+
+
+def _sent_out(i, at="2026-11-27T10:00:00Z"):
+    use = {"type": "assistant", "timestamp": at, "message": {"content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": "gh run watch 1", "run_in_background": True}}]}}
+    sent = {"type": "user", "timestamp": at, "toolUseResult": {"stdout": "", "backgroundTaskId": "b" + i}, "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": "Command running in background with ID: b" + i}]}}
+    return use, sent
+
+
+def test_a_card_put_away_while_its_session_waits_for_its_own_work_stays_put_away(monkeypatch, tmp_path):
+    c, h, path = _out(monkeypatch, tmp_path, *_sent_out("s1"))
+    card = _card()
+    assert (card["status"], card["bucket"], card["waiting"]) == ("idle", "working", 1)
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).json()["archived"] is True
+    assert _card()["archived"] is True and "woke" not in _card()  # nothing has happened: it must not come back by itself
+    api.archived.clear()
+    api.load_archive()
+    assert _card()["archived"] is True
+    with path.open("a") as f:  # the command ends and the session says nothing more
+        f.write(json.dumps({"type": "queue-operation", "operation": "enqueue", "content": "<task-notification>\n<tool-use-id>s1</tool-use-id>\n<status>completed</status>\n</task-notification>"}) + "\n")
+    card = _card()
+    assert card["archived"] is False and card["woke"] == "finished" and card["bucket"] == "idle"
+
+
+def test_a_card_put_away_mid_turn_stays_put_away_while_the_turn_has_ended_on_work_still_out(monkeypatch, tmp_path):
+    c, h, path = _out(monkeypatch, tmp_path, *_sent_out("s1"))
+    api.raw_agents["w9:p1"]["agent_status"] = "working"
+    _card()
+    assert c.put("/api/sessions/w9:p1/archive", headers=h, json={"on": True}).json()["archived"] is True
+    api.raw_agents["w9:p1"]["agent_status"] = "idle"
+    card = _card()
+    assert card["archived"] is True and card["waiting"] == 1 and "woke" not in card
+
+
+def test_a_background_command_whose_end_was_never_written_does_not_hold_a_session_for_ever(monkeypatch, tmp_path):
+    # A command sent to the background and then killed with its terminal leaves no notice. The session is not waiting for it.
+    from core import HELD_MAX, held
+    c, h, path = _out(monkeypatch, tmp_path, *_sent_out("s1"), now=T0 + HELD_MAX - 1)
+    assert _card()["waiting"] == 1 and _card()["bucket"] == "working"
+    monkeypatch.setattr(api.time, "time", lambda: T0 + HELD_MAX)
+    card = _card()
+    assert card["bucket"] == "idle" and not card.get("waiting")
+    assert card["meters"]["tasks"]["running"] == 1  # the record still shows it out; the card only stops saying the session waits
+    assert held("idle", {"tasks": {"running": 1}}, T0) == 1  # a record without times is believed, as before
+    assert held("idle", {"agents": {"running": 2, "since": T0}, "tasks": {"running": 1, "since": T0 - HELD_MAX}}, T0) == 2
+
+
+def test_meters_say_when_the_last_piece_of_work_went_out(tmp_path):
+    m = _meters(tmp_path / "a.jsonl", *_sent_out("s1"), *_sent_out("s2", "2026-11-27T10:05:00Z"),
+                {**_agent_use("a1", "Sent off"), "timestamp": "2026-11-27T10:01:00Z"})
+    assert m["tasks"] == {"running": 2, "since": T0 + 300} and m["agents"] == {"running": 1, "since": T0 + 60}
+
+
 def test_a_lock_screen_notification_carries_no_hidden_characters_and_no_secret():
     from core import build_push
     session = {"pane_id": "w1:p1", "status": "blocked", "cwd": "/a/api"}
