@@ -2256,6 +2256,71 @@ def test_cache_lifetime_comes_from_the_last_write_and_counts_from_the_last_reply
     assert "cache" not in _meters(tmp_path / "a.jsonl", _reply(usage=_usage(read=40)))
 
 
+def test_meters_count_shell_commands_left_running_in_the_background(tmp_path):
+    # Seen on 01.12.2026: a session waiting 13 minutes on a command it had sent to the background showed as idle, with no word of it.
+    use = lambda i: {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": "gh run watch 1", "run_in_background": True}}]}}
+    sent = lambda i: {"type": "user", "toolUseResult": {"stdout": "", "backgroundTaskId": "b" + i}, "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": "Command running in background with ID: b" + i}]}}
+    note = lambda i, status: {"type": "queue-operation", "operation": "enqueue", "content": f"<task-notification>\n<task-id>b{i}</task-id>\n<tool-use-id>{i}</tool-use-id>\n<status>{status}</status>\n</task-notification>"}
+    m = _meters(
+        tmp_path / "a.jsonl",
+        use("s1"), sent("s1"), note("s1", "completed"),
+        use("s2"), sent("s2"), note("s2", "killed"),
+        use("s3"), {"type": "user", "toolUseResult": {"stdout": "ok"}, "message": {"content": [{"type": "tool_result", "tool_use_id": "s3", "content": "ok"}]}},  # ran in the foreground
+        use("s4"), sent("s4"),
+        use("s5"), sent("s5"),
+    )
+    assert m["tasks"] == {"running": 2} and "agents" not in m
+    assert "tasks" not in _meters(tmp_path / "b.jsonl", use("s1"), sent("s1"), note("s1", "failed"))
+
+
+def test_no_order_of_transcript_lines_breaks_the_count_of_work_still_out(tmp_path):
+    # Rules instead of examples: many random transcripts, small and with the edges on purpose (nothing, one line, a cut line,
+    # a notice before its call, the same line twice). Whatever the order, the count is never negative, never more than was sent
+    # out, never raises; and once every call has its notice at the end, nothing is counted as out.
+    import random
+    rnd = random.Random(20261201)
+    use_agent = lambda i: _agent_use(i, "Sent")
+    use_shell = lambda i: {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": "sleep 9", "run_in_background": True}}]}}
+    launched = lambda i: {"type": "user", "toolUseResult": {"status": "async_launched"}, "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": "Async agent launched successfully."}]}}
+    sent = lambda i: {"type": "user", "toolUseResult": {"backgroundTaskId": "b" + i}, "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": "Command running in background"}]}}
+    plain = lambda i: {"type": "user", "toolUseResult": {"stdout": "ok"}, "message": {"content": [{"type": "tool_result", "tool_use_id": i, "is_error": rnd.random() < 0.3, "content": "ok"}]}}
+    note = lambda i: {"type": "queue-operation", "operation": "enqueue", "content": f"<task-notification>\n<tool-use-id>{i}</tool-use-id>\n<status>{rnd.choice(['completed', 'failed', 'killed'])}</status>\n</task-notification>"}
+    junk = [{"type": "system"}, {"message": "not a dict"}, {"type": "user", "message": {"content": "hello"}}, {"type": "assistant", "isSidechain": True, "message": {"content": [{"type": "tool_use", "id": "x", "name": "Agent", "input": {}}]}}]
+    for case in range(400):
+        ids = [f"t{n}" for n in range(rnd.choice([0, 1, 1, 2, 3, 6]))]
+        lines, agents, shells = [], set(), set()
+        for i in ids:
+            if rnd.random() < 0.5:
+                agents.add(i)
+                lines += [use_agent(i)] + rnd.choice([[], [launched(i)], [plain(i)], [launched(i), note(i)], [note(i), launched(i)]])
+            else:
+                shells.add(i)
+                lines += [use_shell(i)] + rnd.choice([[], [sent(i)], [plain(i)], [sent(i), note(i)], [note(i), sent(i)]])
+        lines += rnd.choices(junk, k=rnd.choice([0, 0, 1, 3]))
+        rnd.shuffle(lines)
+        if lines and rnd.random() < 0.3:
+            lines.append(rnd.choice(lines))  # the same line twice
+        path = _log(tmp_path / f"p{case}.jsonl", *lines)
+        if rnd.random() < 0.3:  # a line cut in the middle, as while the file is being written
+            raw = path.read_bytes()
+            path.write_bytes(raw[:rnd.randrange(len(raw) + 1)])
+        m = claude_meters(path)
+        assert 0 <= m.get("agents", {}).get("running", 0) <= len(agents), (case, lines)
+        assert 0 <= m.get("tasks", {}).get("running", 0) <= len(shells), (case, lines)
+        assert all(v.get("running", 1) > 0 for k, v in m.items() if k in ("agents", "tasks")), (case, m)  # a zero is never reported
+        settled = claude_meters(_log(tmp_path / f"s{case}.jsonl", *lines, *[plain(i) for i in ids], *[note(i) for i in ids]))
+        assert "agents" not in settled and "tasks" not in settled, (case, lines)
+
+
+def test_a_quiet_session_with_work_still_out_is_not_idle():
+    from core import held
+    assert held("idle", {"agents": {"running": 2}, "tasks": {"running": 1}}) == 3
+    assert held("done", {"tasks": {"running": 1}}) == 1
+    assert held("idle", {}) == 0 and held("idle", None) == 0
+    assert held("working", {"agents": {"running": 1}}) == 0  # already shown as working
+    assert held("blocked", {"agents": {"running": 1}}) == 0  # a question comes first
+
+
 def test_meters_count_only_agents_known_to_be_running(tmp_path):
     launched = lambda i: {"type": "user", "toolUseResult": {"status": "async_launched"}, "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": "Async agent launched successfully."}]}}
     m = _meters(

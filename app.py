@@ -25,7 +25,7 @@ import chat as transcripts
 import core
 import handoff
 from chat import claude_chat, claude_meters, claude_page, claude_path, earlier_conversations, detect_model, search_transcript, preview_from_screen, screen_chat, SPINNER, strip_ansi
-from core import CSP, FULL_MAX, NotificationGate, full_candidates, full_command, show_hidden, tidy_details, bucket, build_push, card_options, clean_subscription, hidden_chars, push_topic, strip_jpeg, is_destructive, parse_approval, parse_codex_limits, parse_limits, parse_prompt, project_name, status_rank, slash_commands, changes
+from core import held, CSP, FULL_MAX, NotificationGate, full_candidates, full_command, show_hidden, tidy_details, bucket, build_push, card_options, clean_subscription, hidden_chars, push_topic, strip_jpeg, is_destructive, parse_approval, parse_codex_limits, parse_limits, parse_prompt, project_name, status_rank, slash_commands, changes
 from herdr_client import HerdrClient, HerdrError, HerdrUnavailable
 
 ROOT = Path(__file__).parent
@@ -507,6 +507,8 @@ async def make_card(agent, force=False):
                 card["transcript"] = True
                 card["model"] = card["model"] or model
                 card["meters"] = await asyncio.to_thread(cached_meters, path)
+                if out := held(card["bucket"], card["meters"]):  # quiet only because it waits for its own work
+                    card["bucket"], card["waiting"] = "working", out
             except OSError:
                 pass
     card["preview"] = preview or ("" if card.get("transcript") else preview_from_screen(screen)) or card["preview"]

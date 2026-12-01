@@ -74,6 +74,14 @@ def bucket(status, since=None, now=None):
     return status if status in BUCKETS else "unknown"
 
 
+def held(bucket, meters):
+    """How many subagents and background commands a quiet session is still waiting on. A session with any is not idle:
+    it will go on by itself when they come back. 0 while it works or asks, where the card already says more."""
+    if bucket not in ("idle", "done") or not isinstance(meters, dict):
+        return 0
+    return sum((meters.get(key) or {}).get("running", 0) for key in ("agents", "tasks"))
+
+
 def status_rank(session):
     """Blocked, working, recently done, idle. Latest conversation first within a group (pins are a client concern)."""
     group = BUCKETS.get(session.get("bucket") or session.get("status", "unknown"), 3)

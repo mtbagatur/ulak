@@ -353,6 +353,8 @@ def _parse(lines, upto=None):
             for use_id, status in NOTICE_RE.findall(line):
                 if "agent" in tools.get(use_id, {}):
                     tools[use_id]["agent"]["state"] = "done" if status == "completed" else "failed"
+                if tools.get(use_id, {}).get("background") == "running":  # a command sent to the background has ended, however it ended
+                    tools[use_id]["background"] = "done"
         try:
             d = json.loads(line)
         except ValueError:
@@ -408,6 +410,9 @@ def _parse(lines, upto=None):
                         if isinstance(launch, dict) and launch.get("status") == "async_launched":
                             continue  # still out there; the notice above closes it
                         m["agent"]["state"] = "failed" if block.get("is_error") else "done"
+                    sent = d.get("toolUseResult")
+                    if "agent" not in m and isinstance(sent, dict) and sent.get("backgroundTaskId"):
+                        m["background"] = "running"  # the call has answered, the command has not ended; its notice closes it
                     m["state"], result = _outcome(block, d)
                     if result is not None:
                         m["result"] = result
@@ -418,6 +423,8 @@ def _parse(lines, upto=None):
                 m["state"] = "unknown"
                 if m.get("agent", {}).get("state") == "running":
                     m["agent"]["state"] = "unknown"  # a page of history cannot tell whether it ever came back
+            if m.get("background") == "running":
+                m["background"] = "unknown"
     return msgs, offsets, model
 
 
@@ -493,15 +500,19 @@ def search_transcript(path, query, limit=50, deadline=None, stop=None):
 
 
 def claude_meters(path, tail_bytes=700_000):
-    """What the end of a transcript says about the conversation's size, its prompt cache and the subagents still out. An unknown measure has no key."""
+    """What the end of a transcript says about the conversation's size, its prompt cache, and the subagents and background commands still out. An unknown measure has no key."""
     with Path(path).open("rb") as f:
         size = f.seek(0, 2)
         lines = list(_whole_lines(f, max(0, size - tail_bytes), size))
     meters, since, seen = {}, None, False
     # Only the ones the record still shows as out. One whose answer is missing from a page of history is not counted.
-    running = sum(m.get("agent", {}).get("state") == "running" for m in _parse(lines)[0])
+    msgs = _parse(lines)[0]
+    running = sum(m.get("agent", {}).get("state") == "running" for m in msgs)
     if running:
         meters["agents"] = {"running": running}
+    tasks = sum(m.get("background") == "running" for m in msgs)
+    if tasks:
+        meters["tasks"] = {"running": tasks}
     for _, line in reversed(lines):
         if '"usage"' not in line and "compact_boundary" not in line:
             continue

@@ -3964,6 +3964,20 @@ def test_keyboard_counts_as_up_only_with_a_text_field_in_focus_and_stays_up_unti
 STATE_TEXT = "[...document.querySelectorAll('.card')].map(e => [e.dataset.key, e.querySelector('.state span:not(.d)').textContent])"
 
 
+@pytest.mark.parametrize("lang,state,line", [("", "Waiting on its own work", "1 subagent · 2 in background"), ("tr", "Kendi işini bekliyor", "1 alt ajan · 2 arka planda")])
+def test_a_session_waiting_on_its_own_work_says_so_and_stays_out_of_idle(api_fixture, lang, state, line):
+    # Seen on 01.12.2026: with a subagent or a background command still out, the session sat among the idle ones and said nothing.
+    chrome, api, url = api_fixture
+    api.cards = [card("idle", pane_id="fake:p1", bucket="working", waiting=3, since=0, meters={"agents": {"running": 1}, "tasks": {"running": 2}}),
+                 card("idle", pane_id="fake:p2", since=0)]
+    chrome.cdp("Page.navigate", url=url + (f"?lang={lang}" if lang else ""))
+    chrome.wait("document.querySelectorAll('.card').length === 2")
+    assert chrome.js(STATE_TEXT)[0] == ["fake:p1", state]
+    assert chrome.js("document.querySelector('.card[data-key=\"fake:p1\"] .c-meters').textContent").startswith(line)
+    assert chrome.js("!!document.querySelector('.card[data-key=\"fake:p1\"]').closest('#idleCards')") is False
+    assert chrome.js("document.documentElement.scrollWidth") <= chrome.js("innerWidth")
+
+
 @pytest.mark.parametrize("lang,limit,error", [("", "Hit the limit", "Stopped on an error"), ("tr", "Limite takıldı", "Hata ile durdu")])
 def test_a_turn_that_ended_on_an_error_is_not_shown_as_done(api_fixture, lang, limit, error):
     chrome, api, url = api_fixture

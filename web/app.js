@@ -198,7 +198,7 @@ function cardHtml(s) {
   const inline = p && p.kind === 'approval' && !p.destructive && !p.cut && !unseen && p.roles.includes('approve') && shown.length <= 160 && shown.split('\n').length <= 3;
   // A short single choice is answered from the card; the server sends its options only when the whole question fits.
   const choices = p && p.kind === 'choice' && !unseen && p.options?.length ? p.options : [];
-  const stateText = FAILED.includes(s.failed) ? [t('st_' + s.failed), ago(s.since)].filter(Boolean).join(' · ') : s.bucket === 'idle' && s.status === 'done' ? (ago(s.since) ? t('doneAgo', {t: ago(s.since)}) : statusText('done')) : [statusText(s.status), s.status === 'unknown' ? '' : ago(s.since)].filter(Boolean).join(' · ');
+  const stateText = FAILED.includes(s.failed) ? [t('st_' + s.failed), ago(s.since)].filter(Boolean).join(' · ') : s.waiting ? t('st_waiting') : s.bucket === 'idle' && s.status === 'done' ? (ago(s.since) ? t('doneAgo', {t: ago(s.since)}) : statusText('done')) : [statusText(s.status), s.status === 'unknown' ? '' : ago(s.since)].filter(Boolean).join(' · ');
   const body = p ? `<pre class="c-cmd${inline ? ' full-command' : choices.length ? ' full-command asked' : ''}">${esc(p.details || p.question)}</pre>${unseen ? `<div class="hidden-note">${esc(t('hiddenShort', {c: unseen}))}</div>` : ''}` : (s.preview ? `<div class="c-prev">${esc(s.preview)}</div>` : '');
   const pinned = isPinned(s);
   return `<button class="card-open" type="button" aria-label="${esc(t('openSession', {project: s.project}))}"></button><div class="c-top"><span class="proj">${esc(s.project)}</span>${dup && s.workspace_label ? `<span class="ws">${esc(s.workspace_label)}</span>` : ''}<span class="chip ${esc(s.agent)}">${esc(TOOLNAME[s.agent] || s.agent)}</span><span class="model">${esc(s.model)}</span><button class="pin ${pinned ? 'on' : ''}" data-pin aria-label="${esc(t(pinned ? 'unpin' : 'pin'))}" aria-pressed="${pinned}">${icon('pin', 16)}</button></div>
@@ -579,11 +579,12 @@ function applySession(card) {
   if (card.pane_id === state.current) updateSessionHeader();
 }
 function meterLine(meters, short, handoff) {
-  const m = meters || {}, left = cacheLeft(m), bits = [], out = m.agents?.running, hand = handoffText(handoff);
+  const m = meters || {}, left = cacheLeft(m), bits = [], out = m.agents?.running, bg = m.tasks?.running, hand = handoffText(handoff);
   // The handoff leads: it is the one part with a deadline, and at a narrow width the end is what gets cut.
   if (hand) bits.push(`<span data-handoff>${esc(hand).replace(/\d+/, '<b>$&</b>')}</span>`);
   // First in the line: at a narrow width the end is what gets cut, and this is the part that changes.
   if (Number.isInteger(out) && out > 0) bits.push(`<span data-agents>${esc(many(short ? 'agentsShort' : 'agentsRunning', out)).replace(/\d+/, '<b>$&</b>')}</span>`);
+  if (Number.isInteger(bg) && bg > 0) bits.push(`<span data-tasks>${esc(many(short ? 'tasksShort' : 'tasksRunning', bg)).replace(/\d+/, '<b>$&</b>')}</span>`);
   if (typeof m.context?.tokens === 'number') bits.push(t('ctxShort', {n: `<b>${fmtTokens(m.context.tokens)}</b>`}));
   if (left !== null) bits.push(left > 0 ? t('cacheShort', {n: `<b>${t('cacheMins', {n: cacheMins(left)})}</b>`}) : esc(t('cacheCold')));
   return bits.join(' · ');
