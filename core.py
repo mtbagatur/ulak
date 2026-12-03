@@ -223,6 +223,46 @@ def full_command(shown, calls):
     return found[0] if pinned else None
 
 
+# --- Claude's input box: did a message we typed leave it? ---
+RULE_LINE = re.compile(r"^\s*─{10,}")
+HOOK_BLOCK = re.compile(r"operation blocked by hook:?\s*$")
+HOOK_ORIGINAL = re.compile(r"^\s*Original prompt:")
+
+
+def claude_input_box(screen):
+    """The text sitting in Claude Code's input box: what is between the last two horizontal rules, without the leading cursor."""
+    lines = (screen or "").split("\n")
+    rules = [i for i, line in enumerate(lines) if RULE_LINE.match(line)]
+    if len(rules) < 2:
+        return ""
+    inside = lines[rules[-2] + 1:rules[-1]]
+    if not inside or not inside[0].lstrip().startswith("❯"):
+        return ""
+    first = inside[0].lstrip()[1:]
+    rest = [line[2:] if line.startswith("  ") else line for line in inside[1:]]
+    return "\n".join([first[1:] if first.startswith(" ") else first] + rest).rstrip()
+
+
+def typed_in_box(box, text):
+    """Is the message we just sent still in the box, alone or behind a leftover? Whitespace is ignored: the box wraps long lines."""
+    mine = "".join((text or "").split())
+    return bool(mine) and mine[:60] in "".join((box or "").split())
+
+
+def hook_refusal(screen):
+    """The reason a UserPromptSubmit hook gave the last time it refused a message, as printed above the input box; "" when none is showing."""
+    lines = (screen or "").split("\n")
+    starts = [i for i, line in enumerate(lines) if HOOK_BLOCK.search(line)]
+    if not starts:
+        return ""
+    reason = []
+    for line in lines[starts[-1] + 1:]:
+        if HOOK_ORIGINAL.match(line) or RULE_LINE.match(line):
+            break
+        reason.append(line.strip())
+    return "\n".join(x for x in reason if x)
+
+
 # --- Generic prompts: numbered choices, unnumbered trust dialog, multi-select ---
 CURSORS = "❯›>➤▶●○◉"
 OPT = re.compile(r"^(\d{1,2})[.)]\s+(.+)$")

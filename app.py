@@ -1390,6 +1390,66 @@ async def search(pane: str, q: str = ""):
     return await asyncio.to_thread(search_folder, path, cwd, q, stop)
 
 
+PROMPT_SETTLE = 1.5  # how long a typed message may sit in Claude's input box before it counts as not taken
+PROMPT_POLL = 0.25
+PROMPT_NOT_TAKEN = "The agent did not take the message; it was cleared from its input box"
+
+
+async def input_box(pane):
+    out = await client.call("agent.read", {"target": pane, "source": "visible"})
+    screen = out.get("read", {}).get("text", "")
+    return core.claude_input_box(screen), screen
+
+
+async def stuck_in_box(pane, text):
+    """True when the message is still in the input box after PROMPT_SETTLE. Taken text leaves at once or within a moment, so the first look that finds it gone ends this."""
+    deadline = time.monotonic() + PROMPT_SETTLE
+    while True:
+        box, screen = await input_box(pane)
+        if not core.typed_in_box(box, text):
+            return False, screen
+        if time.monotonic() >= deadline:
+            return True, screen
+        await asyncio.sleep(PROMPT_POLL)
+
+
+async def clear_box(pane):
+    """Empty Claude's input box. ctrl+u takes the line the cursor is on, and a second press takes the line break before it."""
+    for _ in range(12):
+        box, _screen = await input_box(pane)
+        if not box.strip():
+            return
+        await client.call("agent.send_keys", {"target": pane, "keys": ["ctrl+u"]})
+
+
+async def send_prompt(pane, text):
+    """Type a message to an agent and make sure it left the input box.
+
+    03.12: a hook refused a message, Claude Code gave the text back to the box, Herdr had said "ok", and the next message was typed
+    behind the leftover and went out glued to it. So after the send, Claude's box is looked at. A message still sitting there is either
+    one a hook refused (it is cleared and the hook's reason goes back to the phone: that guard is Taha's warning and Ulak does not press
+    Enter round it) or one whose Enter never arrived (pressed once more; if it still stays, cleared and reported).
+    """
+    sent = await client.call("agent.prompt", {"target": pane, "text": text})
+    if (sessions.get(pane) or {}).get("agent") != "claude":
+        return sent
+    try:
+        stuck, screen = await stuck_in_box(pane, text)
+        if not stuck:
+            return sent
+        reason = core.hook_refusal(screen)
+        if not reason:
+            await client.call("agent.send_keys", {"target": pane, "keys": ["Enter"]})
+            stuck, screen = await stuck_in_box(pane, text)
+            if not stuck:
+                return sent
+            reason = core.hook_refusal(screen)
+        await clear_box(pane)
+    except HerdrError:
+        return sent  # Herdr cannot show the screen, so there is nothing to check the send against
+    raise HTTPException(409, reason or PROMPT_NOT_TAKEN)
+
+
 @app.post("/api/sessions/{pane}/prompt")
 async def prompt(pane: str, action: Action):
     must_exist(pane)
@@ -1399,7 +1459,7 @@ async def prompt(pane: str, action: Action):
         raise HTTPException(400, "Message id is not valid")
     await must_be_agent(pane)
     if action.id is None:
-        sent = await client.call("agent.prompt", {"target": pane, "text": action.text})
+        sent = await send_prompt(pane, action.text)
         touch_active(pane, time.time())
         return sent
     # The phone names each message. When the answer to a send is lost on the way back, "Try again" carries the same name:
@@ -1411,7 +1471,7 @@ async def prompt(pane: str, action: Action):
         seen = [x for x in read_json(STATE / "sent.json", list) if isinstance(x, str)]
         if action.id in seen:
             return {"again": True}
-        sent = await client.call("agent.prompt", {"target": pane, "text": action.text})
+        sent = await send_prompt(pane, action.text)
         save_file(STATE / "sent.json", json.dumps((seen + [action.id])[-SENT_KEEP:]))
     touch_active(pane, time.time())
     return sent
@@ -1491,7 +1551,7 @@ async def to_quick(action: Action):
     if not action.text or not action.text.strip():
         raise HTTPException(400, "Message is empty")
     await must_be_agent(target["pane_id"])
-    await client.call("agent.prompt", {"target": target["pane_id"], "text": action.text})
+    await send_prompt(target["pane_id"], action.text)
     return {"ok": True, "pane": target["pane_id"]}
 
 
