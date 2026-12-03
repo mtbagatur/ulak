@@ -98,7 +98,10 @@ allowed_login = os.environ.get("ULAK_ALLOWED_LOGIN", "")
 ALLOWED_HOSTS = {str(x).lower() for x in CONFIG.get("allowed_hosts", [])}  # names besides localhost and *.ts.net
 
 TOOLS = {
-    "claude": {"cmd": "claude", "models": {"": "", "sonnet": " --model sonnet", "opus": " --model opus", "haiku": " --model haiku"}},
+    # claude has no command that lists its models: aliases follow the latest of each family, full names pin one
+    "claude": {"cmd": "claude", "models": {"": "", **{m: " --model " + m for m in (
+        "fable", "opus", "sonnet", "haiku",
+        "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")}}},
     "codex": {"cmd": "codex", "models": {"": "", "gpt-6-luna": " -m gpt-6-luna"}},
     "agy": {"cmd": "agy", "models": {"": ""}},
 }
