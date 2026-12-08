@@ -339,9 +339,9 @@ diff --git a/tests/test_retry.py b/tests/test_retry.py
     a.href = URL.createObjectURL(new Blob([body + '\n'], {type: 'text/plain;charset=utf-8'}));
   }, true);
   // A picture would be asked from the server too. The demo draws one itself; a path it does not know stays missing, as a deleted file would.
-  const CHART = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#261d2b"/><path d="M36 150h260M36 110h260M36 70h260M36 30h260" stroke="#3f3149"/>'
-    + [[60, 97], [124, 93], [188, 104], [252, 122]].map(([x, h]) => `<rect x="${x}" y="${150 - h}" width="36" height="${h}" rx="4" fill="#d4ad62"/>`).join('')
-    + '<g fill="#a99caa" font="10px sans-serif" font-family="sans-serif" font-size="10" text-anchor="middle"><text x="78" y="166">1–7</text><text x="142" y="166">8–14</text><text x="206" y="166">15–21</text><text x="270" y="166">22–31</text></g></svg>');
+  const CHART = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#0c193a"/><path d="M36 150h260M36 110h260M36 70h260M36 30h260" stroke="#1a294e"/>'
+    + [[60, 97], [124, 93], [188, 104], [252, 122]].map(([x, h]) => `<rect x="${x}" y="${150 - h}" width="36" height="${h}" rx="4" fill="#ef9b50"/>`).join('')
+    + '<g fill="#acbcd1" font="10px sans-serif" font-family="sans-serif" font-size="10" text-anchor="middle"><text x="78" y="166">1–7</text><text x="142" y="166">8–14</text><text x="206" y="166">15–21</text><text x="270" y="166">22–31</text></g></svg>');
   new MutationObserver(() => document.querySelectorAll('img[src*="/file?path="]').forEach(img => {
     if (!decodeURIComponent(img.getAttribute('src')).includes('path=missing/')) img.src = CHART;
   })).observe(document.documentElement, {childList: true, subtree: true});

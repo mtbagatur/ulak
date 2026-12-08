@@ -1,12 +1,12 @@
-/* Ulak landing page. Same roles as the app: aubergine ground, gold for what waits on you and for the seal, ruby only where a command leaves a mark.
-   Daylight is warm sized paper; aubergine stays in the ink.
+/* Ulak landing page. Same roles as the app: W3 "Buzul ve Kor · Ufuk" — glacial navy ground, ember for what waits on you and for the seal, crimson only where a command leaves a mark.
+   Daylight is glacial ice; Prussian blue stays in the ink.
    The display face is served from here; nothing is requested from anyone else. */
-:root{color-scheme:dark;--bg:#1c1520;--bg2:#140f17;--card:#261d2b;--line:#3f3149;--text:#d6cbc4;--strong:#f1e8d9;--muted:#a99caa;--zer:#d4ad62;--zer-ink:#241a08;--seal:#d4ad62;--lal:#d0434a;--ok:#8fbf9a;--shadow:rgba(0,0,0,.55);
+:root{color-scheme:dark;--bg:#040e2a;--bg2:#02081a;--card:#0c193a;--line:#1a294e;--text:#d3dde9;--strong:#e8edf3;--muted:#acbcd1;--zer:#ef9b50;--zer-ink:#040e2a;--seal:#ef9b50;--lal:#b82838;--lal-t:#f49aa3;--ok:#77d0a2;--shadow:rgba(2,8,26,.55);--gecis-sicak:linear-gradient(90deg in oklch,#ac4308,#f2b036,#fae2b0);
   --display:"El Messiri",ui-serif,"New York","Iowan Old Style",Georgia,serif;
   --sans:-apple-system,system-ui,"Segoe UI",sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --ease-out:cubic-bezier(.23,1,.32,1)}
-:root[data-theme=light]{color-scheme:light;--bg:#f0eee8;--bg2:#e6e3da;--card:#fbfaf6;--line:#d6d2c6;--text:#35312c;--strong:#1a1714;--muted:#615b51;--zer:#6f4c08;--zer-ink:#241a08;--seal:#cfa24c;--lal:#b3262e;--ok:#27603a;--shadow:rgba(45,38,28,.28)}
+:root[data-theme=light]{color-scheme:light;--bg:#edf8fb;--bg2:#e0f0f3;--card:#f7fdfe;--line:#cce3e8;--text:#06293e;--strong:#021d30;--muted:#465e6f;--zer:#aa4511;--zer-ink:#f7fdfe;--seal:#aa4511;--lal:#a51d2d;--lal-t:#9b1b2b;--ok:#176e4a;--shadow:rgba(6,41,62,.24);--gecis-sicak:linear-gradient(90deg in oklch,#ac4308,#f2b036)}
 @font-face{font-family:"El Messiri";src:url(elmessiri.woff2) format("woff2");font-weight:400 700;font-display:swap}
 .theme-turn::view-transition-old(root){animation:none;mix-blend-mode:normal}
 .theme-turn::view-transition-new(root){animation:turn .6s cubic-bezier(.4,0,.2,1);mix-blend-mode:normal}
@@ -24,7 +24,9 @@ code,pre{font-family:var(--mono);font-size:.86em}
 .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
 
 /* top */
-.top{display:flex;align-items:center;gap:6px 18px;padding-block:14px}
+.top{position:relative;display:flex;align-items:center;gap:6px 18px;padding-block:14px}
+.top::after{content:"";position:absolute;left:20px;right:20px;bottom:0;height:3px;background:linear-gradient(90deg,#ac4308,#f2b036)}
+@supports (background:linear-gradient(90deg in oklch,#000,#fff)){.top::after{background:var(--gecis-sicak)}}
 .brand{display:flex;align-items:center;gap:10px;font:700 1.55rem/1 var(--display);color:var(--strong);text-decoration:none;margin-right:auto}
 .mark{flex:none;width:34px;height:34px}
 .mark .w{fill:var(--seal)}
@@ -83,10 +85,10 @@ code,pre{font-family:var(--mono);font-size:.86em}
 
 /* The phone. The demo runs at a real phone's width (390) and is scaled down as a whole, so nothing inside sits against the glass. */
 .stage{margin:0;display:grid;justify-items:center;gap:16px}
-.phone{--k:.8;position:relative;display:block;flex:none;width:calc(390px*var(--k) + 22px);padding:11px;border-radius:50px;background:#0c090e;box-shadow:0 0 0 1px #3a2f40,0 0 0 2px #0c090e,0 50px 70px -40px var(--shadow),0 0 110px -30px color-mix(in srgb,var(--seal) 30%,transparent);text-decoration:none}
+.phone{--k:.8;--bezel:#020714;--bezel-rim:#1a294e;position:relative;display:block;flex:none;width:calc(390px*var(--k) + 22px);padding:11px;border-radius:50px;background:var(--bezel);box-shadow:0 0 0 1px var(--bezel-rim),0 0 0 2px var(--bezel),0 50px 70px -40px var(--shadow),0 0 110px -30px color-mix(in srgb,var(--seal) 30%,transparent);text-decoration:none}
 .phone .glass{position:relative;display:block;height:calc(808px*var(--k));border-radius:40px;overflow:hidden;background:var(--bg)}
 .phone .bar{position:absolute;inset:0 0 auto;height:calc(28px*var(--k) + 6px);display:flex;align-items:flex-end;justify-content:space-between;padding:0 26px 0;font:650 12px/1.3 var(--sans);color:var(--strong);font-variant-numeric:tabular-nums}
-.phone .bar::before{content:"";position:absolute;left:50%;top:8px;width:64px;height:17px;margin-left:-32px;border-radius:10px;background:#0c090e}
+.phone .bar::before{content:"";position:absolute;left:50%;top:8px;width:64px;height:17px;margin-left:-32px;border-radius:10px;background:var(--bezel)}
 .phone .bar b{font-weight:650}
 .phone .bar i{width:18px;height:9px;border-radius:3px;border:1.5px solid currentColor;opacity:.75;position:relative;margin-bottom:3px}
 .phone .bar i::after{content:"";position:absolute;inset:1px 4px 1px 1px;border-radius:1px;background:currentColor}
@@ -114,7 +116,7 @@ section>.wrap>.intro{margin-top:14px;max-width:38em;color:var(--muted)}
 .road li.two::before{background:var(--lal);box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--lal),0 0 0 9px var(--bg)}
 .road li.done::before{background:var(--ok)}
 .stop{font:600 1rem/1.2 var(--display);color:var(--zer)}
-.two .stop{color:var(--lal)}
+.two .stop{color:var(--lal-t)}
 .done .stop{color:var(--ok)}
 .road h3{font-size:1.4rem;line-height:1.15;margin-top:6px;font-weight:600}
 .road p{margin-top:10px;font-size:.98rem}

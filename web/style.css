@@ -1,12 +1,12 @@
-/* Palette: aubergine ground, paper ink; green only means "it arrived".
-   Gold as a surface (--seal) has four jobs: the mark, what waits for you, the one press that answers or sends, and the choice that is on. It is also the first warning on a limit.
-   Ruby (--lal, --lal-t as ink) has four: a command that needs two seals, what failed or was refused, what is removed, and a limit nearly used.
+/* Palette: W3 "Buzul ve Kor · Ufuk" — glacial navy ground, snow ink; green only means "it arrived".
+   Ember as a surface (--seal) has four jobs: the mark, what waits for you, the one press that answers or sends, and the choice that is on. It is also the first warning on a limit.
+   Crimson (--lal, --lal-t as ink) has four: a command that needs two seals, what failed or was refused, what is removed, and a limit nearly used.
    Nothing else wears either; test_web.py holds the list of rules that may, and a new one has to be added there with its job. */
-:root{color-scheme:dark;--bg:#1c1520;--bg2:#140f17;--card:#261d2b;--card2:#31263a;--line:#3f3149;--text:#d6cbc4;--strong:#f1e8d9;--muted:#a99caa;--zer:#d4ad62;--zer-ink:#241a08;--seal:#d4ad62;--ink:#f1e8d9;--lal:#d0434a;--lal-t:#ee8a8f;--ok:#8fbf9a;--run:#8db4e2;--shade:rgba(0,0,0,.28);--veil:rgba(255,255,255,.08);--shadow:rgba(0,0,0,.45);--back:rgba(0,0,0,.55);
+:root{color-scheme:dark;--bg:#040e2a;--bg2:#02081a;--card:#0c193a;--card2:#13234a;--line:#1a294e;--text:#d3dde9;--strong:#e8edf3;--muted:#acbcd1;--zer:#ef9b50;--zer-ink:#040e2a;--seal:#ef9b50;--ink:#e8edf3;--lal:#b82838;--lal-t:#f49aa3;--ok:#77d0a2;--run:#73a9e1;--shade:rgba(2,8,26,.36);--veil:rgba(232,237,243,.09);--shadow:rgba(2,8,26,.55);--back:rgba(2,8,26,.62);
   --display:"El Messiri",ui-serif,"New York","Iowan Old Style",Georgia,serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --ease-out:cubic-bezier(.23,1,.32,1);--ease-drawer:cubic-bezier(.32,.72,0,1);--safe-t:env(safe-area-inset-top);--safe-r:env(safe-area-inset-right);--safe-b:env(safe-area-inset-bottom);--safe-l:env(safe-area-inset-left);font:16px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif}
-/* Daylight: warm sized paper, neither pink nor yellow; aubergine stays in the ink. Gold and ruby darken so they still read as text. theme.js sets data-theme from the system, or from your choice. */
-:root[data-theme=light]{color-scheme:light;--bg:#f0eee8;--bg2:#e6e3da;--card:#fbfaf6;--card2:#e2dfd5;--line:#d6d2c6;--text:#35312c;--strong:#1a1714;--muted:#615b51;--zer:#6f4c08;--zer-ink:#241a08;--seal:#cfa24c;--ink:#47294f;--lal:#b3262e;--lal-t:#a0212a;--ok:#27603a;--run:#1f5a8c;--shade:rgba(55,48,36,.08);--veil:rgba(55,48,36,.08);--shadow:rgba(45,38,28,.2);--back:rgba(30,26,20,.4)}
+/* Daylight: glacial ice ground, Prussian ink. Ember and crimson darken so they still read as text. theme.js sets data-theme from the system, or from your choice. */
+:root[data-theme=light]{color-scheme:light;--bg:#edf8fb;--bg2:#e0f0f3;--card:#f7fdfe;--card2:#d6eaf0;--line:#cce3e8;--text:#06293e;--strong:#021d30;--muted:#465e6f;--zer:#aa4511;--zer-ink:#f7fdfe;--seal:#aa4511;--ink:#023560;--lal:#a51d2d;--lal-t:#9b1b2b;--ok:#176e4a;--run:#1c5b7c;--shade:rgba(6,41,62,.08);--veil:rgba(6,41,62,.08);--shadow:rgba(6,41,62,.18);--back:rgba(4,14,42,.42)}
 @font-face{font-family:"El Messiri";src:url(elmessiri.woff2) format("woff2");font-weight:400 700;font-display:swap}
 /* Changing theme: the new colours spread from the button that was pressed. */
 .theme-turn::view-transition-old(root){animation:none;mix-blend-mode:normal}
@@ -386,7 +386,7 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 .send:disabled{background:var(--card2);opacity:.6}
 .sheet-back{position:fixed;inset:0;background:var(--back);z-index:20;animation:fade .15s}
 @keyframes fade{from{opacity:0}}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--bg);border-radius:22px 22px 0 0;padding:14px calc(16px + var(--safe-r)) calc(16px + var(--safe-b)) calc(16px + var(--safe-l));max-height:86dvh;overflow-y:auto;overscroll-behavior:contain;animation:up .28s var(--ease-drawer);box-shadow:0 -10px 30px rgba(0,0,0,.4)}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--bg);border-radius:22px 22px 0 0;padding:14px calc(16px + var(--safe-r)) calc(16px + var(--safe-b)) calc(16px + var(--safe-l));max-height:86dvh;overflow-y:auto;overscroll-behavior:contain;animation:up .28s var(--ease-drawer);box-shadow:0 -10px 30px var(--shadow)}
 @keyframes up{from{transform:translateY(100%)}}
 .sheet.closing{transform:translateY(100%);transition:transform .2s var(--ease-out);animation:none}.sheet-back.closing{opacity:0;transition:opacity .2s;animation:none}
 .grab{width:36px;height:4px;border-radius:2px;background:var(--line);margin:-4px auto 10px}

@@ -143,6 +143,7 @@ def stills(phone, lang):
     phone.home()
     phone.until("document.querySelector('.card[data-key=\"d3:p1\"] [data-act=approve]') !== null")
     phone.open("d3:p1")
+    phone.hold(0.8)  # past READ_FIRST (700 ms) so the tap reaches the server
     phone.tap(APPROVE)
     phone.until("document.querySelector('#toasts .err') !== null && document.querySelector('#promptZone .two-seals') !== null")
     phone.shot(out / "refused.png", toast=True)

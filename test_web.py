@@ -1335,7 +1335,7 @@ def test_the_mark_is_one_wax_seal_everywhere_and_no_shape_keeps_a_sharp_corner()
 def test_daylight_is_warm_paper_without_pink_and_the_site_wears_the_same_colours():
     dark, light = _palettes()
     r, g, b = (int(light["bg"][i:i + 2], 16) for i in (1, 3, 5))
-    assert r >= g >= b and r - g <= 4, light["bg"]  # pink and mauve both push green below red and blue
+    assert b >= g >= r and light["bg"].lower() == "#edf8fb", light["bg"]  # W3 glacial ground, no pink or mauve
     site = (WEB.parent / "site" / "site.css").read_text()
     site_dark = dict(re.findall(r"--([a-z0-9-]+):(#[0-9a-fA-F]{6})\b", site.split(":root{", 1)[1].split("}", 1)[0]))
     site_light = dict(re.findall(r"--([a-z0-9-]+):(#[0-9a-fA-F]{6})\b", re.search(r":root\[data-theme=light\]\{([^}]*)\}", site).group(1)))
