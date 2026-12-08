@@ -22,7 +22,7 @@
     transcript: agent === 'claude', hint: hint || ''});
 
   let sessions = [
-    card('d1:p1', 'claude', 'blocked', 'panel', 'work', L('Fix flaky sync test', 'Kararsız senkron testini düzelt'), L('I found the race in the retry helper. Run the sync tests to confirm?', 'Yeniden deneme yardımcısında yarış durumunu buldum. Senkron testlerini çalıştırayım mı?'), 90, 'Sonnet',
+    card('d1:p1', 'claude', 'blocked', 'kiris', 'work', L('Fix flaky sync test', 'Kararsız senkron testini düzelt'), L('I found the race in the retry helper. Run the sync tests to confirm?', 'Yeniden deneme yardımcısında yarış durumunu buldum. Senkron testlerini çalıştırayım mı?'), 90, 'Sonnet',
       ask('pytest -q tests/test_sync.py', 'demo-a', false, true)),
     card('d2:p1', 'claude', 'blocked', 'tugra', 'work', L('Ship 2.4', '2.4 sürümünü çıkar'), L('Release notes are ready. Push the release branch?', 'Sürüm notları hazır. Yayın dalını göndereyim mi?'), 240, 'Opus', ask('git push origin release/2.4', 'demo-b', true)),
     card('d3:p1', 'codex', 'working', 'sadrazam', 'ops', L('Terraform plan cleanup', 'Terraform planını temizle'), L('Reading modules/network to find unused subnets…', 'Kullanılmayan alt ağlar için modules/network okunuyor…'), 30, 'gpt', null, L('Reading modules/network…', 'modules/network okunuyor…')),
@@ -87,8 +87,8 @@
     command: L('Which month should the backfill start from?\n> March 2026', 'Doldurma hangi aydan başlasın?\n> Mart 2026'), destructive: false, login: 'you@example.test', delivered: now() - 3598}];
   const needs = command => L(`Approval needed: ${command}`, `Onay gerekiyor: ${command}`);
   const notes = [{ts: now() - 240, pane: 'd2:p1', status: 'blocked', title: 'tugra', body: needs('git push origin release/2.4')},
-    {ts: now() - 90, pane: 'd1:p1', status: 'blocked', title: 'panel', body: needs('pytest -q tests/test_sync.py')}];
-  let pins = ['work|panel'], made = 0, infraAsked = false;
+    {ts: now() - 90, pane: 'd1:p1', status: 'blocked', title: 'kiris', body: needs('pytest -q tests/test_sync.py')}];
+  let pins = ['work|kiris'], made = 0, infraAsked = false;
   // Automatic handoff: one finished session has its note written and is counting down, the rest have the switch off.
   const HANDOFF = {'d5:p1': {on: true, phase: 'written', due: now() + 7 * 60}};
   const handoff = s => s.agent === 'claude' ? (HANDOFF[s.pane_id] ||= {on: false, phase: 'armed', due: null}) : undefined;
@@ -252,7 +252,7 @@ diff --git a/tests/test_retry.py b/tests/test_retry.py
     {name: '/release-notes', description: L('Draft release notes from merged changes', 'Birleşen değişikliklerden sürüm notu taslağı çıkar'), source: 'project'},
     {name: '/git:sync', description: L('Rebase on main and rerun the tests', 'main üzerine taşı, testleri yeniden çalıştır'), source: 'user'}];
   const limits = () => ({now: now(), providers: limitRows});
-  const PROJECTS = {projects: ['panel', 'tugra', 'kurmay'].map(name => ({name, path: `/home/you/projects/${name}`, display: `~/projects/${name}`})),
+  const PROJECTS = {projects: ['kiris', 'tugra', 'kurmay'].map(name => ({name, path: `/home/you/projects/${name}`, display: `~/projects/${name}`})),
     tools: {claude: ['sonnet', 'opus'], codex: [], agy: []}};
 
   function route(method, path, body, query = new URLSearchParams()) {
