@@ -143,6 +143,8 @@ def parse_approval(text, agent=None):
     Claude puts "No" at 3 or 4 depending on the prompt.
     """
     lines = strip_ansi(str(text or "")).splitlines()
+    if agent == "grok":
+        return _grok_approval(lines)
     q = next((i for i in range(len(lines) - 1, -1, -1) if QUESTION.search(lines[i])), None)
     if q is None:
         return None
@@ -196,6 +198,54 @@ def parse_approval(text, agent=None):
         "deadline": deadline,
         "cut": not found_divider and (agent == "claude" or start == 0),
     }
+
+
+def _grok_approval(lines):
+    """Grok's permission card uses numbers without dots; 1 can mean ALWAYS.
+
+    Only the explicitly labelled one-time yes/no and per-command always option
+    get actions. Never-allow and the unnumbered global bypass are not offered.
+    """
+    if not any("Tab:next option" in line and "select" in line for line in lines):
+        return None
+    starts = [i for i, line in enumerate(lines) if re.match(r"^\s*┃\s+›\s+\S", line)]
+    if not starts:
+        return None
+    start = starts[-1]
+    card = []
+    for line in lines[start:]:
+        m = re.match(r"^\s*┃ ?(.*)$", line)
+        if not m:
+            break
+        card.append(m[1].strip())
+    options, numbered, command = {}, set(), []
+    for line in card[1:]:
+        m = re.match(r"^(\d) \([○●]\) (.+)$", line)
+        if m:
+            key, label = m.groups()
+            if key in numbered:
+                return None
+            numbered.add(key)
+            role = ("approve" if label == "Yes, proceed" else
+                    "deny" if re.fullmatch(r"No, reject(?: \(type to add feedback\))?", label) else
+                    "always" if label.startswith("Always allow: ") else None)
+            if role:
+                if role in options:
+                    return None
+                options[role] = (key, label)
+        elif not numbered and line.startswith("│"):
+            command.append(line[1:].strip())
+        elif not numbered and command and line and line != "e edit pattern":
+            command.append(line)
+    if "approve" not in options or "deny" not in options or not command:
+        return None
+    question, block = card[0].lstrip("› "), "\n".join(command)
+    stable = [re.sub(r"^(\d? ?)\([○●]\)", r"\1( )", line) for line in card]
+    fingerprint = hashlib.sha256(repr((stable, question, sorted(options.items()))).encode()).hexdigest()[:16]
+    return {"command": block, "question": question,
+            "keys": {role: key for role, (key, _) in options.items()},
+            "labels": {role: label for role, (_, label) in options.items()},
+            "fingerprint": fingerprint, "deadline": "", "cut": False}
 
 
 # --- A command taller than the screen, pinned to the one call in the record it can be ---

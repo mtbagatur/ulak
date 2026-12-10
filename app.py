@@ -110,7 +110,7 @@ _models_cache = {}
 
 
 def tool_models(name):
-    """{slug: command-line suffix} for a tool; codex and agy lists are read from the tools themselves (cached 10 min)."""
+    """{slug: command-line suffix}; discovered tool models are cached 10 min."""
     base = TOOLS[name]["models"]
     if name == "claude":
         return base
@@ -125,6 +125,13 @@ def tool_models(name):
         elif name == "agy":
             out = subprocess.run(["agy", "models"], capture_output=True, text=True, timeout=15).stdout
             found = [ln.split("\t")[0].strip() for ln in out.splitlines() if "\t" in ln]
+        elif name == "grok":
+            try:
+                out = subprocess.run(["grok", "models"], capture_output=True, text=True, timeout=15, check=True).stdout
+            except FileNotFoundError:
+                binary = Path.home() / ".grok/bin/grok"  # where Grok's installer puts it; the service PATH may lack it
+                out = subprocess.run([str(binary), "models"], capture_output=True, text=True, timeout=15, check=True).stdout
+            found = re.findall(r"(?m)^\s*[*-]\s+(grok-[A-Za-z0-9._-]+)(?:\s+\(default\))?\s*$", strip_ansi(out))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         pass  # the list is a convenience: whatever shape the tool's own cache has, the built-in names still work
     flag = " -m " if name == "codex" else " --model "
