@@ -104,6 +104,7 @@ TOOLS = {
         "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")}}},
     "codex": {"cmd": "codex", "models": {"": "", "gpt-6-luna": " -m gpt-6-luna"}},
     "agy": {"cmd": "agy", "models": {"": ""}},
+    "grok": {"cmd": "grok", "models": {"": ""}},
 }
 _models_cache = {}
 

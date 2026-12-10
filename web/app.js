@@ -7,7 +7,7 @@ const put = (el, prop, value) => { if (el[prop] !== value) el[prop] = value; };
 const putHtml = (el, html) => { if (el._h !== html) { el.innerHTML = html; el._h = html; } };
 const FAILED = ['limit', 'error'];  // the turn ended on an API error: the agent stopped, the work is not done
 const statusText = s => t('st_' + (['blocked', 'working', 'done', 'idle'].includes(s) ? s : 'unknown'));
-const TOOLNAME = {claude: 'Claude', codex: 'Codex', agy: 'agy', terminal: 'Terminal'};
+const TOOLNAME = {claude: 'Claude', codex: 'Codex', agy: 'agy', grok: 'Grok', terminal: 'Terminal'};
 const store = {get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}}, del(k){try{localStorage.removeItem(k)}catch{}}, keys(){try{return Object.keys(localStorage)}catch{return []}}};
 
 const state = {sessions: new Map(), current: null, view: 0, chatHash: '', rendered: 0, prompt: null, idleOpen: store.get('idleOpen') === '1', archOpen: false, busy: new Set(), live: false};

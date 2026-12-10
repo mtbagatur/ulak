@@ -508,7 +508,7 @@ def parse_limits(key, raw, mtime=None):
             items.append({"label": label, "used": round(100 - remaining), "resets_at": _iso_epoch(cols[3]) if len(cols) > 3 else None})
     if not items:
         return None
-    return {"id": key, "label": {"claude": "Claude", "agy": "agy", "codex": "Codex"}.get(key, key), "updated": updated, "items": items}
+    return {"id": key, "label": {"claude": "Claude", "agy": "agy", "codex": "Codex", "grok": "Grok"}.get(key, key), "updated": updated, "items": items}
 
 
 # --- Push payload ---
