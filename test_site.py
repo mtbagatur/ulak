@@ -217,6 +217,54 @@ def test_each_page_plays_the_recording_in_its_own_language(out):
     assert (out / "demo.gif").read_bytes() != (out / "demo-tr.gif").read_bytes()
 
 
+def test_phone_first_screen_shows_the_refusal_and_names_grok(served):
+    """At a phone's height the headline and a real refused card are both in view, in both languages and both themes."""
+    chrome, url, seen = served
+    pages = (
+        ("/", "The approval screen changed", "Needs two seals", "Refused"),
+        ("/tr/", "Onay ekranı değişti", "İki mühür", "Geri çevrildi"),
+    )
+    try:
+        for scheme in ("light", "dark"):
+            chrome.cdp("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+            for path, changed, seals, refused in pages:
+                chrome.resize(390, 844)
+                chrome.cdp("Page.navigate", url=url + path)
+                chrome.wait("document.readyState === 'complete' && document.querySelector('.glance') !== null")
+                chrome.js("scrollTo(0, 0)")
+                box = chrome.js("""(() => {
+                    const r = s => document.querySelector(s).getBoundingClientRect();
+                    const h1 = r('.hero h1'), sub = r('.sub'), g = r('.glance'), facts = r('.facts');
+                    return {theme: document.documentElement.dataset.theme, sy: scrollY, h: innerHeight,
+                        h1: [h1.top, h1.bottom], sub: [sub.top, sub.bottom], glance: [g.top, g.bottom], facts: facts.bottom,
+                        sw: document.documentElement.scrollWidth, text: document.querySelector('.glance').textContent,
+                        factsText: document.querySelector('.facts').textContent,
+                        shown: getComputedStyle(document.querySelector('.glance')).display !== 'none'};
+                })()""")
+                assert box["theme"] == scheme and box["sy"] == 0 and box["shown"], (path, scheme, box)
+                assert 0 <= box["h1"][0] < box["h1"][1] <= box["h"], (path, scheme, box["h1"])
+                assert 0 <= box["sub"][0] < box["sub"][1] <= box["h"], (path, scheme, box["sub"])
+                assert box["h1"][1] <= box["sub"][0] + 1
+                assert 0 <= box["glance"][0] and box["glance"][1] <= box["h"], (path, scheme, box["glance"])
+                assert box["facts"] <= box["h"], (path, scheme, box["facts"], box["h"])
+                assert box["sw"] <= 390, (path, scheme, box["sw"])
+                assert changed in box["text"] and seals in box["text"] and refused in box["text"], box["text"]
+                assert "terraform apply tf.plan" in box["text"] and "sadrazam" in box["text"]
+                assert "Grok" in box["factsText"], box["factsText"]
+        for path in ("/", "/tr/"):
+            chrome.resize(320, 700)
+            chrome.cdp("Page.navigate", url=url + path)
+            chrome.wait("document.querySelector('.glance') !== null")
+            assert chrome.js("document.documentElement.scrollWidth") <= 320, path
+        chrome.resize(1280, 900)
+        chrome.cdp("Page.navigate", url=url + "/")
+        chrome.wait("document.querySelector('.phone.live iframe') !== null")
+        assert chrome.js("getComputedStyle(document.querySelector('.glance')).display") == "none"
+        assert chrome.js("document.documentElement.scrollWidth") <= 1280
+    finally:
+        chrome.cdp("Emulation.setEmulatedMedia", features=[])
+
+
 def test_the_demo_cards_say_context_and_cache_like_the_real_ones(served):
     chrome, url, seen = served
     chrome.resize(1280, 900)

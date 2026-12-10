@@ -890,7 +890,8 @@ LAL_MAY = {
         "limit nearly used": [".lv.hot i"],
     },
     "site/site.css": {
-        "needs two seals": [".road li.two::before", ".two .stop"],
+        "needs two seals": [".road li.two::before", ".two .stop", ".glance .card", ".glance .seals"],
+        "failed or refused": [".glance .note"],
     },
 }
 
@@ -1170,6 +1171,16 @@ def test_a_subagent_the_record_lost_track_of_is_not_shown_as_working(api_fixture
     assert chrome.js("document.querySelector('#messages details.sub').dataset.state") == "unknown"
     assert chrome.js("document.querySelector('#messages details.sub .sub-state').textContent") == "No result in the record"
     assert chrome.js("getComputedStyle(document.querySelector('#messages details.sub .sub-mark')).animationName") == "none"
+
+
+
+def test_the_installed_app_does_not_carry_the_demo_guide(api_fixture):
+    chrome, _api, url = api_fixture
+    html = (WEB / "index.html").read_text()
+    assert "demo.js" not in html and "demo-guide" not in html
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelector('.card') !== null")
+    assert chrome.js("document.querySelector('.demo-guide')") is None
 
 
 def test_answer_stays_in_the_chat_when_nothing_else_is_waiting(api_fixture):

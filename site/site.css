@@ -82,6 +82,27 @@ code,pre{font-family:var(--mono);font-size:.86em}
 .facts{list-style:none;display:grid;gap:7px;padding:0;margin:30px 0 0;font-size:.92rem;color:var(--muted)}
 .facts li{display:flex;gap:10px;align-items:baseline}
 .facts li::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--seal);transform:translateY(-1px)}
+/* The refusal, drawn with the app's own card: the question changed, so the tap did not land. */
+.glance{margin:12px 0 0;min-width:0}
+.glance .card{background:var(--card);border:3px double var(--lal);border-radius:16px;padding:10px 12px}
+.glance .note{margin:0;color:var(--lal-t);font:600 .88rem/1.3 var(--display)}
+.glance .who{display:flex;align-items:center;gap:8px;margin-top:6px;min-width:0}
+.glance .proj{font:600 1rem/1.2 var(--display);color:var(--strong);min-width:0}
+.glance .chip{font-size:.7rem;font-weight:650;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--muted)}
+.glance .seals{margin:6px 0 0;color:var(--lal-t);font:600 .92rem/1.2 var(--display)}
+.glance pre{margin:6px 0 0;padding:7px 9px;border:0;border-radius:9px;background:var(--bg2);color:var(--strong);font:12px/1.35 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+@media (max-width:899px){
+  .hero{padding-block:4px 32px;gap:20px}
+  .hero > div{display:flex;flex-direction:column}
+  .hero > div > *{min-width:0}
+  .hero h1{order:1;font-size:1.7rem;line-height:1.08}
+  .hero .sub{order:2;margin-top:6px;font-size:1.05rem;line-height:1.25}
+  .glance{order:3}
+  .facts{order:4;margin-top:12px;gap:4px}
+  .route{order:5;margin-top:16px}
+  .hero .lead{order:6;margin-top:16px}
+  .cta{order:7;margin-top:16px}
+}
 
 /* The phone. The demo runs at a real phone's width (390) and is scaled down as a whole, so nothing inside sits against the glass. */
 .stage{margin:0;display:grid;justify-items:center;gap:16px}

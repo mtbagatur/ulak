@@ -92,12 +92,39 @@ def test_demo_refuses_an_answer_to_a_question_that_changed(site):
     time.sleep(0.8)  # a question that only just appeared is not answered by a tap; a person reads it first
     chrome.click(APPROVE)
     chrome.wait("document.querySelector('#toasts .err')?.textContent.includes('changed')")
+    chrome.wait("document.querySelector('.demo-guide') === null")  # the hint has done its job
     chrome.wait("document.querySelector('#promptZone pre')?.textContent === 'terraform apply tf.plan'")
     assert chrome.js("document.querySelector('#promptZone .two-seals') !== null")
     chrome.js("history.back()")
     chrome.click("#history")
     chrome.click("#sheet [data-tab=decisions]")
     assert "terraform plan -out=tf.plan" in text(chrome, "#sheet [data-panel=decisions]")
+
+
+def test_demo_guide_sits_above_the_list_and_can_be_dismissed(site):
+    chrome = site
+    place = chrome.js("""(() => {
+        const g = document.querySelector('.demo-guide'), groups = document.querySelector('#groups');
+        if (!g || !groups) return null;
+        const a = g.getBoundingClientRect(), b = groups.getBoundingClientRect();
+        const btn = g.querySelector('button').getBoundingClientRect();
+        return {text: g.querySelector('p').textContent, above: a.bottom <= b.top + 1,
+            btn: btn.height >= 44 && btn.width >= 44, listOnScreen: b.top < innerHeight};
+    })()""")
+    assert place and "kiris" in place["text"] and "tugra" in place["text"] and "sadrazam" in place["text"], place
+    assert "question changes" in place["text"] and "does not go through" in place["text"]
+    assert place["above"] and place["btn"] and place["listOnScreen"], place
+    href = chrome.js("location.href")
+    chrome.cdp("Page.navigate", url=href.replace("speed=8", "speed=8&lang=tr"))
+    chrome.wait("document.documentElement.lang === 'tr' && document.querySelector('.demo-guide p') !== null")
+    turkish = text(chrome, ".demo-guide p")
+    assert "sadrazam" in turkish and "kiris" in turkish and "tugra" in turkish and "soru değişir" in turkish, turkish
+    assert chrome.js("document.querySelector('.demo-guide button').getBoundingClientRect().height") >= 44
+    chrome.click(".demo-guide button")
+    chrome.wait("document.querySelector('.demo-guide') === null")
+    chrome.cdp("Page.navigate", url=chrome.js("location.href"))
+    chrome.wait("document.querySelectorAll('.card').length === 6")
+    assert chrome.js("document.querySelector('.demo-guide') === null")
 
 
 def test_demo_never_serves_a_stale_app():

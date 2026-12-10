@@ -346,11 +346,46 @@ diff --git a/tests/test_retry.py b/tests/test_retry.py
     if (!decodeURIComponent(img.getAttribute('src')).includes('path=missing/')) img.src = CHART;
   })).observe(document.documentElement, {childList: true, subtree: true});
   // The language can change while the page is open: say every card again.
-  new MutationObserver(() => sessions.forEach(s => set(s, {}))).observe(document.documentElement, {attributeFilter: ['lang']});
+  new MutationObserver(() => { sessions.forEach(s => set(s, {})); guideRefresh(); }).observe(document.documentElement, {attributeFilter: ['lang']});
+  // One line above the list, only in the demo: how to reach the refusal. It leaves once it is used or closed.
+  const GUIDE_KEY = 'ulakDemoGuide';
+  const guideTr = () => document.documentElement.lang === 'tr' || (typeof LANG !== 'undefined' && LANG === 'tr');
+  const guideCopy = () => guideTr()
+    ? 'Reddi görmek için kiris oturumunu onayla, tugra iki mühür ister, sonra sadrazam: soru değişir ve dokunuş gitmez.'
+    : 'To see the refusal, approve kiris, then tugra for two seals, then sadrazam: the question changes and the tap does not go through.';
+  function guideHide() {
+    try { sessionStorage.setItem(GUIDE_KEY, 'off'); } catch {}
+    document.querySelector('.demo-guide')?.remove();
+  }
+  function guideRefresh() {
+    const el = document.querySelector('.demo-guide');
+    if (!el) return;
+    el.querySelector('p').textContent = guideCopy();
+    const close = el.querySelector('button');
+    close.textContent = guideTr() ? 'Kapat' : 'Close';
+    close.setAttribute('aria-label', close.textContent);
+  }
+  function guideMount() {
+    let off = false;
+    try { off = sessionStorage.getItem(GUIDE_KEY) === 'off'; } catch {}
+    const groups = document.querySelector('#groups');
+    if (off || !groups || document.querySelector('.demo-guide')) return;
+    const el = document.createElement('div');
+    el.className = 'demo-guide';
+    el.innerHTML = '<p></p><button type="button"></button>';
+    el.querySelector('button').addEventListener('click', guideHide);
+    groups.parentElement.insertBefore(el, groups);
+    guideRefresh();
+    const toasts = document.querySelector('#toasts');
+    if (toasts) new MutationObserver(() => {
+      if ([...toasts.querySelectorAll('.toast')].some(n => /changed|değişti/i.test(n.textContent))) guideHide();
+    }).observe(toasts, {childList: true, subtree: true});
+  }
   // No service worker and no push: a demo must not install itself or ask for notification permission.
   try { Object.defineProperty(navigator, 'serviceWorker', {value: {register: () => Promise.reject(new Error('demo')), addEventListener() {}}, configurable: true}); } catch {}
   addEventListener('DOMContentLoaded', () => {
     const tag = Object.assign(document.createElement('small'), {textContent: 'demo', title: 'Fake sessions. Nothing leaves this tab.', className: 'demo-tag'});
     document.querySelector('.top h1')?.append(tag);
+    guideMount();
   });
 })();

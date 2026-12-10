@@ -67,6 +67,10 @@ button.loading::after{content:"";position:absolute;left:calc(50% - 8px);top:calc
 @keyframes ring{from{opacity:0}}
 .defs{position:absolute;width:0;height:0}
 .demo-tag{font:600 11px/1 -apple-system,system-ui,sans-serif;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:4px 6px;margin-left:2px}
+/* One line on the demo, in the list's flow, telling a visitor how to reach the refusal. The real app never has it. */
+.demo-guide{display:flex;align-items:center;gap:8px;margin:0 12px 8px;padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--text);font-size:13px;line-height:1.35}
+.demo-guide p{margin:0;flex:1;min-width:0}
+.demo-guide button{flex:none;min-width:44px;min-height:44px;padding:8px 12px}
 .icon{background:transparent;padding:6px;min-width:44px;font-size:22px;line-height:1;color:var(--muted);display:grid;place-items:center}
 /* Night is a crescent, day a plain sun, both in ink. Gold belongs to the mark, so the two never read as twins. */
 .moon{display:block;color:var(--text);overflow:visible}
