@@ -189,6 +189,15 @@ function fillDead(el, p) {
   const text = deadText(p && p.deadline);
   put(el, 'textContent', text); put(el, 'hidden', !text);
 }
+// A long command keeps its first and last characters. Anything the card can show whole is left whole, so the mark is never a lie.
+function commandExcerpt(text) {
+  const lines = String(text).split('\n');
+  const long = lines.some(line => line.length > 72);
+  if (lines.length <= 4 && !long) return null;
+  if (!long && lines.length >= 5) return {head: lines.slice(0, 2).join('\n'), tail: lines[lines.length - 1]};
+  if (text.length <= 100) return null;
+  return {head: text.slice(0, 64), tail: text.slice(-36)};
+}
 function cardHtml(s) {
   const dup = [...state.sessions.values()].some(o => o !== s && o.project === s.project);
   const p = s.pending;
@@ -199,7 +208,12 @@ function cardHtml(s) {
   // A short single choice is answered from the card; the server sends its options only when the whole question fits.
   const choices = p && p.kind === 'choice' && !unseen && p.options?.length ? p.options : [];
   const stateText = FAILED.includes(s.failed) ? [t('st_' + s.failed), ago(s.since)].filter(Boolean).join(' · ') : s.waiting ? t('st_waiting') : s.bucket === 'idle' && s.status === 'done' ? (ago(s.since) ? t('doneAgo', {t: ago(s.since)}) : statusText('done')) : [statusText(s.status), s.status === 'unknown' ? '' : ago(s.since)].filter(Boolean).join(' · ');
-  const body = p ? `<pre class="c-cmd${inline ? ' full-command' : choices.length ? ' full-command asked' : ''}">${esc(p.details || p.question)}</pre>${unseen ? `<div class="hidden-note">${esc(t('hiddenShort', {c: unseen}))}</div>` : ''}` : (s.preview ? `<div class="c-prev">${esc(s.preview)}</div>` : '');
+  const excerpt = p && !inline && !choices.length ? commandExcerpt(shown) : null;
+  const cmdClass = `${inline ? ' full-command' : choices.length ? ' full-command asked' : ''}${excerpt ? ' excerpt' : ''}`;
+  const cmdBody = excerpt
+    ? `<span class="c-cmd-full sr-only">${esc(shown)}</span><span class="c-cmd-view" aria-hidden="true"><span class="c-cmd-head">${esc(excerpt.head)}</span><span class="c-cmd-cut"></span><span class="c-cmd-tail">${esc(excerpt.tail)}</span></span>`
+    : esc(shown);
+  const body = p ? `<pre class="c-cmd${cmdClass}">${cmdBody}</pre>${unseen ? `<div class="hidden-note">${esc(t('hiddenShort', {c: unseen}))}</div>` : ''}` : (s.preview ? `<div class="c-prev">${esc(s.preview)}</div>` : '');
   const pinned = isPinned(s);
   return `<button class="card-open" type="button" aria-label="${esc(t('openSession', {project: s.project}))}"></button><div class="c-top"><span class="proj">${esc(s.project)}</span>${dup && s.workspace_label ? `<span class="ws">${esc(s.workspace_label)}</span>` : ''}<span class="chip ${esc(s.agent)}">${esc(TOOLNAME[s.agent] || s.agent)}</span><span class="model">${esc(s.model)}</span><button class="pin ${pinned ? 'on' : ''}" data-pin aria-label="${esc(t(pinned ? 'unpin' : 'pin'))}" aria-pressed="${pinned}">${icon('pin', 16)}</button></div>
     <div class="state"><span class="d"></span><span>${s.bucket === 'working' && stateText.startsWith(statusText('working')) ? `<span class="blink">${esc(statusText('working'))}</span>${esc(stateText.slice(statusText('working').length))}` : esc(stateText)}</span>${canArchive(s) ? `<button type="button" class="arch" data-archive aria-pressed="${!!s.archived}">${esc(t(s.archived ? 'unarchive' : 'archive'))}</button>` : ''}</div>${cardMeters(s)}
@@ -282,11 +296,6 @@ function renderHome(own) {
     for (const el of box.children) { const s = state.sessions.get(el.dataset.key); put(el, 'className', `card b-${s.bucket}${FAILED.includes(s.failed) ? ' b-failed' : ''}${s.pending?.destructive ? ' two-seals' : ''}${isSealed(s.pane_id, s.pending) ? ' stamped' : ''}`); fillDead(el.querySelector('.c-dead'), s.pending); }
   }
   for (const pane of state.busy) setPaneActionsBusy(pane, true);
-  markClipped();
-}
-// The fade means "more below": only a command the card really cuts wears it. A hidden list has no height to measure, so it is asked again when shown.
-function markClipped() {
-  for (const el of document.querySelectorAll('#groups .c-cmd:not(.full-command)')) if (el.clientHeight > 0) el.classList.toggle('clipped', el.scrollHeight > el.clientHeight + 1);
 }
 $('#groups').addEventListener('click', e => {
   const fold = e.target.closest('[data-toggle]')?.dataset.toggle;
@@ -495,7 +504,7 @@ function showHome() {
   const from = focusIsIn('#session') && state.current;
   state.current = null; state.prompt = null; $('#session').hidden = true; $('#home').hidden = false;
   $('#promptZone').innerHTML = ''; $('#promptStatus').textContent = ''; hideSheet(); dropCall();
-  updateConnection(); markClipped();
+  updateConnection();
   if (from) ([...document.querySelectorAll('.card')].find(el => el.dataset.key === from)?.querySelector('.card-open') || $('#newSession')).focus({preventScroll: true});
 }
 

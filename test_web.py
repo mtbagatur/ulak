@@ -1466,38 +1466,76 @@ def test_a_tap_does_not_leave_a_focus_ring_on_the_next_screen(api_fixture):
     assert chrome.js("document.querySelector(':focus-visible') === null")
 
 
-def test_a_command_too_long_for_its_card_fades_out_instead_of_being_sliced(api_fixture):
-    chrome, api, url = api_fixture
-    api.publish_prompt({**APPROVAL, "details": "\n".join(f"echo step {n}" for n in range(12))})
-    chrome.cdp("Page.navigate", url=url)
-    chrome.wait("document.querySelector('.card .c-cmd') !== null")
-    assert chrome.js("getComputedStyle(document.querySelector('.c-cmd')).maskImage").startswith("linear-gradient")
-    api.publish_prompt(APPROVAL)
-    chrome.wait("document.querySelector('.c-cmd.full-command') !== null")
-    assert chrome.js("getComputedStyle(document.querySelector('.c-cmd')).maskImage") == "none"
+def _excerpt(chrome):
+    return chrome.js("""(() => {
+        const full = document.querySelector('.c-cmd-full'), head = document.querySelector('.c-cmd-head'), tail = document.querySelector('.c-cmd-tail');
+        const cut = document.querySelector('.c-cmd-cut'), pre = document.querySelector('.card .c-cmd');
+        const box = el => { const r = el.getBoundingClientRect(); return [r.top, r.bottom, r.height]; };
+        return {full: full?.textContent ?? null, head: head?.textContent ?? null, tail: tail?.textContent ?? null,
+            mark: cut ? getComputedStyle(cut, '::before').content : '',
+            mask: getComputedStyle(pre).maskImage, viewHidden: document.querySelector('.c-cmd-view')?.getAttribute('aria-hidden') || '',
+            fullHidden: !!full?.hasAttribute('aria-hidden'), boxes: full ? {head: box(head), cut: box(cut), tail: box(tail)} : null,
+            sw: document.documentElement.scrollWidth, h: innerHeight};
+    })()""")
 
 
-def test_a_command_is_dimmed_only_where_the_card_really_cuts_it(api_fixture):
-    # The fade says "there is more below". On a command that fits it lies, and on the two-seal sheet it hid what was about to run.
+def test_a_long_command_shows_its_start_and_its_end_on_the_card(api_fixture):
     chrome, api, url = api_fixture
-    mask = "getComputedStyle(document.querySelector({})).maskImage"
-    api.publish_prompt({**DESTRUCTIVE, "details": "\n".join(f"rm -rf build/{n}" for n in range(3))})
+    command = "printf " + ("x" * 370) + " LASTTOKEN"
+    api.publish_prompt({**APPROVAL, "details": command})
+    chrome.resize(390, 844)
+    chrome.cdp("Page.navigate", url=url)
+    chrome.wait("document.querySelector('.c-cmd-tail') !== null")
+    chrome.js("document.querySelector('.c-cmd').scrollIntoView({block: 'center'})")
+    seen = _excerpt(chrome)
+    assert seen["full"] == command and seen["head"] == command[:64] and seen["tail"] == command[-36:]
+    assert command.startswith(seen["head"]) and command.endswith(seen["tail"])
+    assert seen["head"] + command[len(seen["head"]):-len(seen["tail"])] + seen["tail"] == command
+    assert "LASTTOKEN" in seen["tail"] and "⋯" not in command and "⋯" in seen["mark"]
+    assert seen["mask"] == "none" and seen["viewHidden"] == "true" and seen["fullHidden"] is False
+    head, cut, tail = (seen["boxes"][k] for k in ("head", "cut", "tail"))
+    assert head[2] > 0 and tail[2] > 0 and cut[0] >= head[1] - 1 and tail[0] >= cut[0]
+    assert 0 <= tail[0] and tail[1] <= seen["h"]
+    assert seen["sw"] <= 390
+    assert chrome.js("document.querySelector('[data-act=approve]')") is None  # too long for a one-tap yes
+    chrome.resize(320, 700)
+    assert chrome.js("document.documentElement.scrollWidth") <= 320
+    chrome.click(".card-open")
+    chrome.wait("document.querySelector('#promptZone pre') !== null")
+    assert chrome.js("document.querySelector('#promptZone pre').textContent") == command
+
+
+def test_a_destructive_command_keeps_its_end_and_still_has_no_approve_on_the_card(api_fixture):
+    # The two-seal sheet shows every character. The card never grows an approve button for it.
+    chrome, api, url = api_fixture
+    short = "\n".join(f"rm -rf build/{n}" for n in range(3))
+    api.publish_prompt({**DESTRUCTIVE, "details": short})
+    chrome.resize(390, 844)
     chrome.cdp("Page.navigate", url=url)
     chrome.wait("document.querySelector('.card .c-cmd') !== null")
-    assert chrome.js(mask.format("'.card .c-cmd'")) == "none"
-    api.publish_prompt({**DESTRUCTIVE, "fingerprint": "long", "details": "\n".join(f"rm -rf build/{n}" for n in range(12))})
-    chrome.wait("document.querySelector('.card .c-cmd').textContent.includes('build/11')")
-    chrome.wait(mask.format("'.card .c-cmd'") + ".startsWith('linear-gradient')")
+    assert chrome.js("document.querySelector('.card .c-cmd').textContent") == short
+    assert chrome.js("document.querySelector('.c-cmd-cut')") is None
+    assert chrome.js("getComputedStyle(document.querySelector('.card .c-cmd')).maskImage") == "none"
+    assert chrome.js("document.querySelector('[data-act=approve]')") is None
+    command = "\n".join(f"rm -rf build/{n}" for n in range(12))
+    api.publish_prompt({**DESTRUCTIVE, "fingerprint": "long", "details": command})
+    chrome.wait("document.querySelector('.c-cmd-tail') !== null")
+    seen = _excerpt(chrome)
+    assert seen["full"] == command and seen["head"] == "rm -rf build/0\nrm -rf build/1" and seen["tail"] == "rm -rf build/11"
+    assert seen["mask"] == "none" and "⋯" in seen["mark"] and "⋯" not in command
+    assert chrome.js("document.querySelector('[data-act=approve]')") is None
+    assert chrome.js("document.querySelector('.card .seals') !== null")
     open_first(chrome, url)  # loaded afresh: a question that appears under the finger must be read before it can be answered
     chrome.wait(f"document.querySelector({json.dumps(APPROVE)}) !== null")
     chrome.js(f"document.querySelector({json.dumps(APPROVE)}).focus()")
     chrome.key("Enter", "Enter", 13)
     chrome.wait("!document.querySelector('#sheet').hidden")
-    assert chrome.js(mask.format("'#sheet pre'")) == "none"
+    assert chrome.js("document.querySelector('#sheet pre').textContent") == command
+    assert chrome.js("getComputedStyle(document.querySelector('#sheet pre')).maskImage") == "none"
     chrome.js("document.querySelector('#sheet [data-x]').click()")
     chrome.js("document.querySelector('#back').click()")
-    chrome.wait("!document.querySelector('#home').hidden")
-    chrome.wait(mask.format("'.card .c-cmd'") + ".startsWith('linear-gradient')")  # measured again once the list is on screen
+    chrome.wait("!document.querySelector('#home').hidden && document.querySelector('.c-cmd-tail') !== null")
+    assert chrome.js("getComputedStyle(document.querySelector('.card .c-cmd')).maskImage") == "none"
 
 
 def test_a_quiet_screen_is_not_redrawn(api_fixture):

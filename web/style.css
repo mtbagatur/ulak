@@ -145,11 +145,14 @@ button.loading::after{content:"";position:absolute;left:calc(50% - 8px);top:calc
 .c-woke{font-size:12.5px;color:var(--muted);margin-top:3px}
 .c-title{font-size:13px;color:var(--text);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .c-prev{font-size:13px;color:var(--muted);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
-.c-cmd{margin:10px 0 0;padding:9px 11px;border-radius:9px;background:var(--bg2);font:12.5px/1.4 var(--mono);color:var(--strong);white-space:pre-wrap;word-break:break-all;max-height:88px;overflow:hidden}
+.c-cmd{margin:10px 0 0;padding:9px 11px;border-radius:9px;background:var(--bg2);font:12.5px/1.4 var(--mono);color:var(--strong);white-space:pre-wrap;word-break:break-all}
 .c-cmd.full-command{max-height:none}
 .c-cmd.asked{font:inherit;font-size:14.5px;line-height:1.4;word-break:normal;overflow-wrap:anywhere}
-/* A command that does not fit fades out, so it never reads as the whole of it. Three whole lines stay untouched. */
-.c-cmd.clipped{-webkit-mask-image:linear-gradient(#000 66px,#0000 88px);mask-image:linear-gradient(#000 66px,#0000 88px)}
+/* A long command keeps its start and its end. The mark is the only sign that the middle is not on the card. */
+.c-cmd.excerpt{max-height:none}
+.c-cmd-cut{display:flex;align-items:center;gap:8px;height:18px;color:var(--muted)}
+.c-cmd-cut::before{content:"⋯";letter-spacing:.12em}
+.c-cmd-cut::after{content:"";flex:1;height:1px;background:var(--line)}
 .c-act{display:flex;gap:8px;margin-top:12px}
 .c-act button{flex:1;padding:10px}
 .c-act button.loading{pointer-events:auto}
