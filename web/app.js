@@ -500,6 +500,7 @@ $('#back').onclick = () => (history.length > 1 && history.state ? history.back()
 // A keyboard user's focus must not stay behind on a screen that just went away. Nothing is focused for someone who was not already focused there.
 const focusIsIn = sel => !!document.activeElement?.closest(sel);
 function showHome() {
+  cancelHop();
   state.view++;
   const from = focusIsIn('#session') && state.current;
   state.current = null; state.prompt = null; $('#session').hidden = true; $('#home').hidden = false;
@@ -652,6 +653,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 
 // ---------- session screen ----------
 function openSession(pane) {
+  cancelHop();
   if (state.current === pane && !$('#session').hidden) return;
   hideSheet(); dropCall(pane);
   const carry = focusIsIn('#home');
@@ -1298,7 +1300,7 @@ function renderReceipt(r) {
   const el = $('#receipt');
   const fresh = !!r && Date.now() / 1000 - r.ts < 600;  // a receipt is news for ten minutes, then it lives in Decisions
   put(el, 'hidden', !fresh);
-  if (!fresh) return;
+  if (!fresh) { put(el, 'className', 'receipt'); return; }
   // The road: sent -> on its way -> the agent has it. The last stop is drawn as a seal once the prompt left the agent's screen.
   const sent = `${t(DECIDED[r.decision] || 'sent')} ${clock(r.ts)}`;
   const label = `${sent} · ${arrival(r)}`;
@@ -1308,13 +1310,57 @@ function renderReceipt(r) {
   el.className = 'receipt' + (r.delivered ? ' ok' : lost ? ' unk' : '');
   el.innerHTML = `<span class="leg on">${r.decision === 'deny' ? '' : icon('seal', 14)}${esc(sent)}</span><i class="on"></i><span class="leg on">${esc(r.delivered ? '' : arrival(r))}</span><i class="${r.delivered ? 'on' : ''}"></i><span class="leg${r.delivered ? ' on' : ''}">${r.delivered ? icon('seal', 14) + esc(arrival(r)) : ''}</span>`;
 }
+// The receipt stays long enough to read, then the next waiting session takes this one's place. A tap skips the wait; leaving cancels it.
+let hop = null, receiptWait = null;
+function cancelReceiptWait() {
+  if (!receiptWait) return;
+  receiptWait.observer.disconnect();
+  clearTimeout(receiptWait.timer);
+  receiptWait = null;
+}
+function cancelHop() {
+  cancelReceiptWait();
+  if (!hop) return;
+  clearTimeout(hop.timer);
+  removeEventListener('pointerdown', hop.onTap, true);
+  hop = null;
+}
+function receiptConfirmed() {
+  const el = $('#receipt');
+  return !!el && !el.hidden && el.classList.contains('ok');
+}
 function afterDecision(r, view) {
-  if (!r || state.view !== view) return;
+  if (!r || state.view !== view || r.confirmed === false) return;
   const next = r.next;
-  if (next === state.current) return;
-  if (!next) return;  // nothing else is waiting: stay and watch the answer reach the agent
-  toast(t('nextBlocked'), '');
-  setTimeout(() => { if (state.view === view) go(next, !!state.current); }, 350);  // from a session: take its place, so back still leads home
+  if (!next || next === state.current) return;
+  cancelHop();
+  const hold = r.hold ?? 350;
+  const goNext = () => {
+    if (!hop || hop.view !== view || state.view !== view) { cancelHop(); return; }
+    cancelHop();
+    toast(t('nextBlocked'), '');
+    if (state.view === view) go(next, !!state.current);  // from a session: take its place, so back still leads home
+  };
+  const onTap = (e) => {
+    if (!hop || state.view !== view) { cancelHop(); return; }
+    if (e.target.closest && e.target.closest('#back, #sMenu, #settings, #history, #theme, a, input, textarea, button')) return;
+    goNext();
+  };
+  hop = {view, timer: setTimeout(goNext, hold), onTap};
+  addEventListener('pointerdown', onTap, true);
+}
+// Move on only once the agent has the answer, and only after that line has been readable.
+function armConfirmedHop(next, view) {
+  const start = () => { if (state.view === view) afterDecision({next, confirmed: true, hold: 1400}, view); };
+  if (receiptConfirmed()) { start(); return; }
+  const observer = new MutationObserver(() => {
+    if (state.view !== view) { cancelReceiptWait(); return; }
+    if (!receiptConfirmed()) return;
+    cancelReceiptWait();
+    start();
+  });
+  observer.observe($('#receipt'), {attributes: true, childList: true, subtree: true});
+  receiptWait = {observer, timer: setTimeout(cancelReceiptWait, 8000)};
 }
 async function watchApprovalReply(pane, fingerprint, view) {
   toast(t('replySent'), 'ok');
@@ -1356,11 +1402,11 @@ async function decide(decision, btn, confirmation) {
       if (decision !== 'deny') pressSeal(pane, p, state.current === pane && state.prompt?.fingerprint === p.fingerprint ? $('#promptZone .prompt') : null);
       const observed = await watchApprovalReply(pane, p.fingerprint, view);
       if (!observed) liftSeal();
-      if (state.current === pane) loadChat();
       if (observed === 'cleared') {
+        if (state.current === pane) await loadChat();
         const next = state.sessions.get(r.next)?.status === 'blocked' ? r.next : null;
-        afterDecision({next}, view);
-      }
+        if (next) armConfirmedHop(next, view);  // not confirmed: stay, and do not paint a success
+      } else if (state.current === pane) loadChat();
       return;
     }
     if (state.view !== view) return;

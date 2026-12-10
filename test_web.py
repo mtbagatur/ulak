@@ -71,6 +71,9 @@ class FakeAPI:
         self.requests = []
         self.replies = []
         self.receipt = None
+        self.next = None
+        self.clear_on_approve = False
+        self.change_on_approve = False
         self.audit = []
         self.commands = None
         self.screen = "idle"
@@ -302,7 +305,15 @@ class Handler(SimpleHTTPRequestHandler):
             self.json({"confirm_required": True, "confirm_token": "test-confirmation", "command": prompt["details"]})
         else:
             api.replies.append(body)
-            self.json({"ok": True, "next": None})
+            if api.change_on_approve:
+                changed = {**OTHER_APPROVAL}
+                api.approval = changed
+                api.cards = [{**c, "pending": changed} if c["pane_id"] == PANE else c for c in api.cards]
+            elif api.clear_on_approve:
+                api.approval = None
+                api.receipt = {"id": "r1", "ts": time.time(), "decision": body["decision"], "delivered": time.time(), "destructive": bool(prompt["destructive"])}
+                api.cards = [card("working") if c["pane_id"] == PANE else c for c in api.cards]
+            self.json({"ok": True, "next": api.next})
 
 
 @contextmanager
@@ -1172,6 +1183,82 @@ def test_a_subagent_the_record_lost_track_of_is_not_shown_as_working(api_fixture
     assert chrome.js("document.querySelector('#messages details.sub .sub-state').textContent") == "No result in the record"
     assert chrome.js("getComputedStyle(document.querySelector('#messages details.sub .sub-mark')).animationName") == "none"
 
+
+def waiting_pair(api):
+    api.next = "fake:p2"
+    api.cards = [
+        card("blocked", pending=dict(APPROVAL)),
+        card("blocked", pane_id="fake:p2", project="next-one", since=time.time() - 120,
+             pending={**APPROVAL, "fingerprint": "waiting-2", "details": "echo next"}),
+    ]
+
+
+def test_a_confirmed_answer_stays_until_the_receipt_can_be_read(api_fixture):
+    chrome, api, url = api_fixture
+    waiting_pair(api)
+    api.clear_on_approve = True
+    open_first(chrome, url)
+    chrome.js("""window.__got = 0; window.__left = 0; window.__hashAt = '';
+        new MutationObserver(() => {
+            const r = document.querySelector('#receipt.ok');
+            if (r && !r.hidden && r.textContent.includes('agent received it') && !window.__got) {
+                window.__got = performance.now(); window.__hashAt = location.hash;
+            }
+            if (location.hash === '#/s/fake:p2' && window.__got && !window.__left) window.__left = performance.now();
+        }).observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});""")
+    chrome.click(APPROVE)
+    chrome.wait("window.__got > 0")
+    assert chrome.js("window.__hashAt") == "#/s/fake:p1"
+    time.sleep(0.35)
+    assert chrome.js("location.hash") == "#/s/fake:p1"
+    chrome.wait("window.__left > 0")
+    gap = chrome.js("window.__left - window.__got")
+    assert 1100 <= gap <= 2800, gap
+
+
+def test_a_tap_skips_the_receipt_wait(api_fixture):
+    chrome, api, url = api_fixture
+    waiting_pair(api)
+    api.clear_on_approve = True
+    open_first(chrome, url)
+    chrome.click(APPROVE)
+    chrome.wait("location.hash === '#/s/fake:p1' && !document.querySelector('#receipt').hidden && document.querySelector('#receipt.ok')?.textContent.includes('agent received it')")
+    started = time.monotonic()
+    moved = False
+    while time.monotonic() - started < 0.9:
+        chrome.js("document.querySelector('#messages').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true}))")
+        if chrome.js("location.hash === '#/s/fake:p2'"):
+            moved = True
+            break
+        time.sleep(0.1)
+    assert moved and time.monotonic() - started < 1.0
+
+
+def test_leaving_the_session_cancels_the_move_to_the_next_one(api_fixture):
+    chrome, api, url = api_fixture
+    waiting_pair(api)
+    api.clear_on_approve = True
+    open_first(chrome, url)
+    chrome.click(APPROVE)
+    chrome.wait("location.hash === '#/s/fake:p1' && document.querySelector('#receipt.ok') !== null")
+    chrome.click("#back")
+    chrome.wait("!document.querySelector('#home').hidden && (location.hash === '' || location.hash === '#')")
+    time.sleep(1.8)
+    assert chrome.js("location.hash") in ("", "#")
+    assert chrome.js("document.querySelector('#session').hidden") is True
+
+
+def test_an_unconfirmed_answer_does_not_advance_or_show_success(api_fixture):
+    chrome, api, url = api_fixture
+    waiting_pair(api)
+    api.change_on_approve = True
+    open_first(chrome, url)
+    chrome.click(APPROVE)
+    chrome.wait("document.querySelector('#toasts .ok')?.textContent === 'Reply sent'")
+    time.sleep(2.0)
+    assert chrome.js("location.hash") == "#/s/fake:p1"
+    assert chrome.js("document.querySelector('#receipt.ok')") is None
+    assert "agent received it" not in (chrome.js("document.querySelector('#receipt')?.textContent") or "")
 
 
 def test_the_installed_app_does_not_carry_the_demo_guide(api_fixture):
