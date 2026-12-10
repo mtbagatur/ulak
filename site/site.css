@@ -92,7 +92,7 @@ code,pre{font-family:var(--mono);font-size:.86em}
 .glance .seals{margin:6px 0 0;color:var(--lal-t);font:600 .92rem/1.2 var(--display)}
 .glance pre{margin:6px 0 0;padding:7px 9px;border:0;border-radius:9px;background:var(--bg2);color:var(--strong);font:12px/1.35 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
 @media (max-width:899px){
-  .hero{padding-block:4px 32px;gap:20px}
+  .hero{padding-block:20px 32px;gap:20px}
   .hero > div{display:flex;flex-direction:column}
   .hero > div > *{min-width:0}
   .hero h1{order:1;font-size:1.7rem;line-height:1.08}
